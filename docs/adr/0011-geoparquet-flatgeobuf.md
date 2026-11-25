@@ -36,11 +36,15 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
    (publicaciones X+MultiX); GeoJSON no aplica `ST_Multi`. Rust no hace aritmética de
    coordenadas ni escribe a mano bytes WKB, Parquet o FlatBuffers: lo hacen las librerías.
 3. Las propiedades se seleccionan como columnas tipadas (tabla de tipos), no como JSON.
-4. `format=flatgeobuf` con alguna geometría nula o vacía (`ST_IsEmpty`) en la selección es
-   400 invalid_request antes de escribir; se cuenta en la misma consulta del conteo previo.
-5. `export_bytes` se decide en el conteo previo (413 antes de leer features, nunca a mitad de
-   cuerpo); el cupo `data_operations` se devuelve al cerrar el cursor, antes de escribir y
-   enviar. El fichero lleva los metadatos fijados abajo; GeoJSON no tiene metadatos.
+4. `format=flatgeobuf` es 400 invalid_request antes de escribir si una geometría es nula,
+   vacía (`ST_IsEmpty(g)` o alguna hoja de `ST_Dump(g)` vacía, p. ej. `MULTIPOINT(EMPTY,1 1)`)
+   o una GeometryCollection con otra dentro (el escritor no la admite); lo decide en SQL el
+   conteo previo, así que ninguna geometría acaba en 500. GeoParquet escribe el WKB de PostGIS
+   sin cambios, también con hojas vacías.
+5. `export_bytes` y el tope de 32 MiB por fila se deciden en el conteo previo (413 antes de
+   leer features, nunca a mitad de cuerpo); el cupo `data_operations` se devuelve al cerrar el
+   cursor, antes de escribir y enviar. El fichero lleva los metadatos fijados abajo.
+6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id.
 
 ### Crates
 
@@ -112,10 +116,11 @@ Columnas en este orden: `id_column` (no nula; en FlatGeobuf `nullable = false`,
 `unique = true`), la columna de geometría con el nombre de `geometry_column`, y las
 propiedades pedidas (o todas) en el orden de publicación. Los nombres son columnas de una
 misma relación y por tanto distintos; la geometría nunca es propiedad (lo garantiza el
-catálogo). Si `id_column` también es propiedad publicada, se escribe una sola vez, como id.
-La nulabilidad sale de la introspección (`NOT attnotnull`); la geometría GeoParquet es
+catálogo). La nulabilidad sale de la introspección (`NOT attnotnull`); la geometría GeoParquet es
 siempre opcional. Texto en UTF-8. Una selección vacía produce un fichero válido: Parquet con
-esquema y cero filas; FlatGeobuf con cabecera, `features_count = 0` y sin bytes de índice.
+esquema y cero filas; FlatGeobuf con cabecera, `features_count = 0`, `index_node_size = 0`
+(`write_index: false`) y sin índice: con 16, la librería omite el árbol (`file_writer.rs:273`)
+y GDAL 3.12.0 y npm `flatgeobuf@4.6.1` rechazan el fichero.
 
 | PostgreSQL | Parquet físico / lógico (Arrow) | FlatGeobuf `ColumnType` | Valores especiales |
 |---|---|---|---|
@@ -157,7 +162,7 @@ PostGIS. GeoParquet: metadato `geo` = `{"version": "1.1.0", "primary_column":
 <geometry_column>, "columns": {<geometry_column>: {"encoding": "WKB", "geometry_types":
 [<tipo>]}}}`, sin `crs` (por defecto OGC:CRS84, eje x = longitud), sin `edges` (planar), sin
 `bbox` ni `covering`. FlatGeobuf: `crs` org `EPSG`, code 4326, x = longitud, y = latitud;
-índice siempre escrito con `index_node_size` 16 (`PackedRTree::DEFAULT_NODE_SIZE`,
+con features, índice con `index_node_size` 16 (`PackedRTree::DEFAULT_NODE_SIZE`,
 `packed_r_tree.rs:294`), `detect_type` y `promote_to_multi` desactivados, `features_count`
 y la envolvente de cabecera los calcula la librería (`file_writer.rs:250,258`). El orden de
 ejes lo comprueba GDAL en las pruebas.
@@ -181,11 +186,11 @@ Presupuesto por fila, calculado en SQL y cota superior de la feature FlatGeobuf
 (`feature_writer.rs:161-237,403-472`) y de la fila en el cable: 128 + `coalesce(octet_length(wkb), 0)` +
 64 × `(SELECT count(*) FROM ST_Dump(g))` (tabla, vtable, vectores y relleno por parte) +
 Σ propiedades: nula 4; int2…float8 y bool 12 (2 de índice + ≤ 8, o 4 + 8 en el cable);
-text/varchar/bpchar/numeric 6 + `octet_length` (2 de índice + 4 de longitud); date y
+text/varchar/bpchar 6 + `octet_length(c)` y numeric 6 + `octet_length(c::text)`; date y
 timestamps 6 + `octet_length` del texto ISO. Domina también la estimación Parquet (4 +
-bytes por valor). El conteo previo devuelve `count(*)` y `sum(presupuesto)`: sobre
-`export_features` o `export_bytes` es 413 query_too_large antes de leer features; el cursor
-devuelve NULL en una fila cuyo presupuesto supera `export_bytes` (api.md) y da el mismo 413.
+bytes por valor). El conteo previo devuelve `count(*)`, `sum(presupuesto)` y `max(presupuesto)`:
+sobre `export_features`, `export_bytes` o, el máximo, sobre R = 32 MiB es 413 query_too_large
+antes de leer features. El cursor lee con `FETCH n`, n = min(128, ⌊32 MiB / máximo⌋).
 El fichero final pasa por un `Write` contador; más de `export_bytes` es el mismo 413 (un
 indicador del contador, no el texto del error). Así el temporal de la librería (las mismas
 features) y el final valen cada uno ≤ `export_bytes`. Disco máximo = `export_operations × k ×
@@ -196,21 +201,26 @@ Errores, siempre antes de cabeceras, con temporal cerrado y cupos liberados:
 
 | Origen | HTTP y código | Evento |
 |---|---|---|
-| `io::Error` de Atlas en el temporal, `flatgeobuf::Error::IO`, `GeozeroError::Feature` de `add_feature_geom` (el errno se pierde, `file_writer.rs:364-366`), `ParquetError::External` (`errors.rs:85-88`) | 503 capacity_exceeded | `{"event":"export_temp_failed"}` |
+| `io::Error` de Atlas en el temporal, `flatgeobuf::Error::IO`, `GeozeroError::Feature` de `add_feature_geom` (el errno se pierde, `file_writer.rs:364-367`), `ParquetError::External` cuyo origen es `io::Error` (`downcast_ref`; los demás `External`, como `snap::Error` o `Utf8Error`, `errors.rs:91-108`, son la fila siguiente) | 503 capacity_exceeded | `{"event":"export_temp_failed"}` |
 | Cualquier otro error de `flatgeobuf`, `geozero` o `parquet` | 500 internal_error | `{"event":"export_writer_failed"}` |
 | `JoinError` (pánico) de `spawn_blocking` | 500 internal_error | `{"event":"export_writer_panicked"}` |
 
-Memoria por exportación: lotes de 128 filas (en canal y en proceso, ≤ Σ presupuestos ≤
-`export_bytes`) + copia Arrow (≤ lote) + grupo de filas en curso. `ArrowWriter` usa
-`set_max_row_group_bytes(Some(32 MiB))` (parquet 60.2.0, `src/file/properties.rs:809`) y
-`flush()` cuando `in_progress_size()` llega a 32 MiB (`src/arrow/arrow_writer/mod.rs:318,466`);
-`geo` se añade con `append_key_value_metadata` (`mod.rs:482`) antes de `close()` (`mod.rs:520`).
-FlatGeobuf guarda por feature 40 B de `NodeItem` y 16 B de offset y, al escribir, 40 B de
-copia, ~43 B del árbol y 20 B de la ordenación (≤ 160 B), y el `FeatureWriter` retiene ≤ 2
-veces la fila mayor (builder y copia). Total: GeoParquet ≤ 2 × `export_bytes` + 32 MiB
-(544 MiB); FlatGeobuf ≤ 3 × `export_bytes` + 160 B × `export_features` (921 MiB). Los
-escritores son síncronos: corren en `tokio::task::spawn_blocking`, alimentados por un canal
-acotado de capacidad 1; nunca bloquean el runtime.
+Memoria por exportación, con B = 32 MiB por lote (`FETCH n`) y R = 32 MiB por fila, sumando
+la cota de cada copia: lote en el handler (filas y valores decodificados, 2B), en el canal
+(capacidad 1, B) y en la tarea bloqueante (B). GeoParquet: copia Arrow (B); grupo en curso
+< M = 32 MiB, pues `set_max_row_group_bytes(Some(32 MiB))` (`properties.rs:809`) vacía al
+llegar a M (`arrow_writer/mod.rs:430-440`); búfer del codificador ≤ 2B
+(`arrow_writer/byte_array.rs:188-189`); página sin comprimir ≤ B y Snappy ≤ 2 × 1,2B
+(`column/writer/mod.rs:1562,1566-1568`). Diccionario y estadísticas, que copian cada valor,
+van desactivados: `set_dictionary_enabled(false)` y `set_statistics_enabled(EnabledStatistics::None)`
+(`properties.rs:1144,1186`). Total ≤ 4B + B + M + 2B + B + 2,4B ≤ 12 × 32 MiB = 384 MiB.
+FlatGeobuf: vector `xy` ≤ 3R (`feature_writer.rs:245,298`), `FlatBufferBuilder` ≤ 3R
+(duplica, `flatbuffers builder.rs:86-90`), `finished_data().to_vec()` ≤ R
+(`feature_writer.rs:234`), búfer de copia de `write` ≤ R (`file_writer.rs:302-306`); xy y
+builder conservan capacidad (`feature_writer.rs:53,235`); índice ≤ 160 B × feature (40 B de
+`NodeItem`, 16 de offset, 40 de copia, ~43 del árbol, 20 de ordenación). Total ≤ 4B + 8R +
+160 B × `export_features` = 537 MiB. `geo` va con `append_key_value_metadata` (`mod.rs:482`)
+antes de `close()` (`mod.rs:520`). Los escritores corren en `spawn_blocking`.
 
 Tiempo: `stream_seconds` (300 s) cubre construcción y envío; `statement_timeout` no cambia.
 Vencido durante la construcción: 504 query_timeout antes de cabeceras. Vencido durante el
@@ -263,8 +273,8 @@ de los árboles Rust y Python: GDAL/OGR 3.12.0 (`ghcr.io/osgeo/gdal:ubuntu-full-
 drivers Parquet y FlatGeobuf, GeoParquet 1.1 desde GDAL 3.9); solo `pyarrow==26.0.1` (sin
 dependencias en PyPI) en `python:3.13.9-slim@sha256:326df678c20c78d465db501563f3492d17c42a4afe33a1f2bf5406a1d56b0e86`
 para GeoParquet; `flatgeobuf@4.6.1` (npm, con `package-lock.json` versionado por #236 y
-`npm ci`; transitivos exactos `flatbuffers@25.9.23`, `slice-source@0.4.1`,
-`@bokuweb/zstd-wasm@0.0.27`, `@repeaterjs/repeater@3.1.0`) en
+`npm ci --omit=optional`, que instala solo `flatbuffers@25.9.23`, `slice-source@0.4.1`,
+`@bokuweb/zstd-wasm@0.0.27` y `@repeaterjs/repeater@3.1.0`) en
 `node:22.21.1-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c`
 para FlatGeobuf.
 
@@ -276,19 +286,23 @@ con `ST_OrderingEquals` tras `ST_Transform(…, 4326)` y CRS informado. OGR guar
 milisegundos: los µs se comparan exactos con `pyarrow` (enteros int64 contra los µs desde 1970
 calculados en SQL) y con el texto ISO crudo del lector npm contra `to_json(c)#>>'{}'`. Los
 lectores no GDAL comprueban además filas, ids, claves de metadatos (`pyarrow`: solo `geo`) y
-cabecera. FlatGeobuf: el lector npm exige `header.indexNodeSize == 16` y que el offset de la
-primera feature sea 12 + cabecera + tamaño de `PackedRTree(features_count, 16)` (> 0 con features), y su
-consulta `rect` y `ogrinfo -spat` devuelven las mismas filas que el bbox en PostGIS; el
-fichero de cero features abre en ambos lectores con 0 filas. Esquema ancho (#236): 200 text
+cabecera. FlatGeobuf con features: el lector npm exige `header.indexNodeSize == 16` y que la
+primera feature empiece en 12 + cabecera + tamaño de `PackedRTree(features_count, 16)`, y su
+consulta `rect` y `ogrinfo -spat` devuelven las mismas filas que el bbox en PostGIS; el de cero
+features tiene `indexNodeSize == 0` y abre en ambos lectores con 0 filas. GeoParquet: `pyarrow`
+compara bytes WKB con `ST_AsBinary` y la reimportación OGR usa `ST_OrderingEquals`. Esquema ancho (#236): 200 text
 vacíos, 50 timestamptz y un MultiPolygon de 1.000 partes; los bytes de features del fichero
 (iguales a los del temporal de la librería) ≤ `sum(presupuesto)` de SQL. Fixture: todos los tipos de propiedad e id, los siete tipos de
-geometría con GeometryCollection y promoción X+MultiX, geometría nula, selección vacía,
+geometría con GeometryCollection y promoción X+MultiX, geometría nula, vacía y con hojas
+vacías (FlatGeobuf 400), GeometryCollection anidada, selección vacía,
 SRID 4326, 3857 y otro SRID nativo.
 
 Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de
 escribir; desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a la base
 (`df` de un tmpfs dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s;
-ENOSPC con un tmpfs diminuto → 503 y limpieza; `export_operations + 1` concurrentes → 503.
+ENOSPC con un tmpfs diminuto → 503 y limpieza; `export_operations + 1` concurrentes → 503;
+fila de 32 MiB + 1 → 413; VmHWM del binario menos el de reposo, con una fila de 32 MiB − 4 KiB
+y con 1M puntos, ≤ 384 MiB (GeoParquet) y ≤ 537 MiB (FlatGeobuf).
 `api_export.rs` corre el router en el proceso de prueba y `override_temp_dir` es de una sola
 vez: los casos con `temp_dir` propio lanzan el binario (`CARGO_BIN_EXE_atlas`, como
 `rust/tests/acceptance.rs`) con su configuración; los tmpfs (64 MiB y 1 MiB, modo 0700) son
@@ -311,6 +325,7 @@ en el PR.
 ## Consecuencias
 
 Atlas necesita disco: hasta 1 GiB en `temp_dir` con los valores por defecto; en el peor caso
-cada exportación usa hasta 544 MiB (GeoParquet) o 921 MiB (FlatGeobuf) de memoria. Un despliegue sin `temp_dir` válido no arranca tras #235. Los clientes reciben la
+cada exportación usa hasta 384 MiB (GeoParquet) o 537 MiB (FlatGeobuf) de memoria, sin
+diccionario ni estadísticas Parquet, y una fila de más de 32 MiB es 413. Un despliegue sin `temp_dir` válido no arranca tras #235. Los clientes reciben la
 respuesta solo al terminar el fichero, así que el primer byte llega más tarde que en
 GeoJSON. Hasta la aprobación de este ADR, #235 y #236 no añaden dependencias.
