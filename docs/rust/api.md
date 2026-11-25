@@ -24,6 +24,8 @@ formado o UTF-8 inválido tras decodificar `%`/`+` son 400 invalid_request; un v
 invalid_request (limit, offset, bbox, properties, sort, format) salvo `filter=`, que es 400
 invalid_filter. `format` solo existe en export y solo admite `geojson`; las rutas sin parámetros
 (detalle, POST query, admin salvo listado) rechazan cualquier clave.
+`geoparquet` y `flatgeobuf` están previstos en el [ADR 0011](../adr/0011-geoparquet-flatgeobuf.md)
+(propuesto); hoy son 400 invalid_request.
 POST query y POST admin exigen una sola cabecera Content-Type `application/json` (sin distinguir
 mayúsculas; solo admite el parámetro `charset=utf-8`); PATCH admite además
 `application/merge-patch+json`. Otro valor, ausente o repetido es 400 invalid_request; en admin
