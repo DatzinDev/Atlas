@@ -28,11 +28,12 @@ def plan_runs(plan, directory):
                 yield argv(plan, case, concurrency, repetition, directory)
 
 
-def done(path):
-    """True only for a run that wrote a finished summary; a partial file blocks the retry."""
-    last = json.loads(path.read_text().splitlines()[-1])
+def resumed(path):
+    """Status of an existing run; a partial or empty file blocks the retry."""
+    lines = path.read_text().splitlines()
+    last = json.loads(lines[-1]) if lines else {}
     if last.get("type") == "summary" and last.get("finished"):
-        return True
+        return "skipped" if last["counts"]["valid"] == last["samples"] else "failed"
     raise FileExistsError(f"{path} is incomplete; move it away to repeat the run")
 
 
@@ -46,10 +47,7 @@ def main(args=None):
     failed = 0
     for name, run in plan_runs(plan, options.output_dir):
         target = Path(run[run.index("--output") + 1])
-        if target.exists() and done(target):
-            status = "skipped"
-        else:
-            status = "ok" if compare(run) == 0 else "failed"
+        status = resumed(target) if target.exists() else ("ok", "failed")[compare(run) != 0]
         failed += status == "failed"
         print(json.dumps({"run": name, "status": status}), flush=True)
     return 1 if failed else 0

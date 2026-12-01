@@ -238,6 +238,22 @@ class GeoServerKindsTest(unittest.TestCase):
         other = normalize(wrapped.replace(b'"a":1', b'"a":2'), "gs-json")
         self.assertEqual(mismatch(want, other, "gs-json"), "properties")
 
+    def test_geoserver_json_without_geometry_or_features_is_an_invalid_sample(self):
+        point = b'{"id":"t.1","geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}'
+        expected = normalize(b'{"features":[%s]}' % point, "gs-json")
+        bodies = (
+            b'{"features":[{"id":"t.1","geometry":null,"properties":{}}]}',
+            b'{"exceptions":[]}',
+        )
+        for body in bodies:
+            with patch("benchmarks.compare.build_opener") as opener:
+                response = opener.return_value.open.return_value
+                response.__enter__.return_value = response
+                response.code = 200
+                response.read.return_value = body
+                sample = request_sample("http://localhost", expected, "gs-json", 1)
+            self.assertEqual((sample["outcome"], sample["mismatch"]), ("invalid", "content"))
+
     def test_kind_must_match_engine(self):
         base = dict(case="catalog", url="http://x", body=None)
         self.assertIsNotNone(check_case(Namespace(engine="geoserver", kind="json", **base)))

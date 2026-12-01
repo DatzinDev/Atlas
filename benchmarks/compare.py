@@ -183,11 +183,16 @@ def request_sample(url, expected, kind, timeout, body=None):
             sample["outcome"] = "rejected"
         elif response.code == 200:
             sample["outcome"] = "invalid"
-            actual = normalize(payload, kind)
-            if same(expected, actual, kind):
-                sample["outcome"] = "valid"
+            try:
+                actual = normalize(payload, kind)
+                equal = same(expected, actual, kind)
+            except (KeyError, TypeError) as error:
+                sample.update(error_type=type(error).__name__, mismatch="content")
             else:
-                sample["mismatch"] = mismatch(expected, actual, kind)
+                if equal:
+                    sample["outcome"] = "valid"
+                else:
+                    sample["mismatch"] = mismatch(expected, actual, kind)
         if response.code != 200 and payload[:1] == b"{":
             sample["code"] = json.loads(payload).get("code")
     except (OSError, URLError, http.client.HTTPException, ValueError) as error:
