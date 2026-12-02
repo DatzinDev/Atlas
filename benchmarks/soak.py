@@ -9,21 +9,45 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
+from types import SimpleNamespace
 
-from benchmarks.compare import cgroup, drive, normalize, request_sample, summarize
+from benchmarks.compare import (
+    cgroup,
+    check_case,
+    check_load,
+    drive,
+    load_inputs,
+    request_sample,
+    summarize,
+)
 
 
-def load(entry):
-    raw = Path(entry["expected"]).read_bytes()
-    body = Path(entry["body"]).read_bytes() if entry.get("body") else None
+def load(entry, plan):
     kind = entry.get("kind", "json")
+    case = SimpleNamespace(
+        engine=plan["engine"],
+        kind=kind,
+        case=entry["case"],
+        url=entry["url"],
+        body=entry.get("body"),
+    )
+    problem = check_load(
+        entry["url"],
+        plan["concurrency"],
+        plan.get("warmup", 10),
+        plan.get("timeout", 30),
+        duration=plan["duration"],
+    ) or check_case(case)
+    if problem:
+        raise ValueError(f"{entry['case']}: {problem}")
+    raw, expected, body = load_inputs(Path(entry["expected"]), entry.get("body"), kind)
     return dict(
         case=entry["case"],
         url=entry["url"],
         kind=kind,
         weight=entry["weight"],
         body=body,
-        expected=normalize(raw, kind),
+        expected=expected,
         expected_sha256=hashlib.sha256(raw).hexdigest(),
     )
 
@@ -38,7 +62,10 @@ def main(args=None):
     parser.add_argument("--output", required=True, type=Path)
     options = parser.parse_args(args)
     plan = json.loads(options.plan.read_text())
-    mix = [load(entry) for entry in plan["mix"]]
+    try:
+        mix = [load(entry, plan) for entry in plan["mix"]]
+    except ValueError as error:
+        parser.error(str(error))
     if not mix or any(m["weight"] <= 0 for m in mix) or not 0 < plan["duration"] <= 7200:
         parser.error("invalid mix or duration")
     timeout, seed = plan.get("timeout", 30), plan.get("seed", 0)

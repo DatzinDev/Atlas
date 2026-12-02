@@ -225,6 +225,37 @@ def check_case(args):
     return None
 
 
+def check_load(url, concurrency, warmup, timeout, samples=1, duration=None):
+    parts = urlsplit(url)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username
+        or parts.password
+    ):
+        return "use an HTTP(S) URL without credentials"
+    if not (
+        1 <= samples <= 100000
+        and 0 <= warmup <= 10000
+        and 1 <= concurrency <= 32
+        and 0 < timeout <= 300
+        and (duration is None or 0 < duration <= 7200)
+    ):
+        return "invalid load budget"
+    return None
+
+
+def load_inputs(expected, body, kind):
+    """Read the expected body (capped) and the optional request body (must be JSON)."""
+    raw = expected.read_bytes()
+    if len(raw) > MAX_BYTES:
+        raise ValueError("expected body exceeds 32 MiB")
+    payload = Path(body).read_bytes() if body else None
+    if payload is not None:
+        json.loads(payload)
+    return raw, normalize(raw, kind), payload
+
+
 def drive(call, concurrency, samples, duration, collect):
     """Closed-loop load: a fixed sample count, or workers looping until the duration ends."""
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
@@ -279,28 +310,17 @@ def main(argv=None):
     parser.add_argument("--timeout", type=float, default=30)
     parser.add_argument("--duration", type=float, help="seconds of load; replaces --samples")
     args = parser.parse_args(argv)
-    url = urlsplit(args.url)
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
-        parser.error("use an HTTP(S) URL without credentials")
-    if not (
-        1 <= args.samples <= 100000
-        and 0 <= args.warmup <= 10000
-        and 1 <= args.concurrency <= 32
-        and 0 < args.timeout <= 300
-        and (args.duration is None or 0 < args.duration <= 7200)
-    ):
-        parser.error("invalid load budget")
-    if problem := check_case(args):
+    problem = check_load(
+        args.url, args.concurrency, args.warmup, args.timeout, args.samples, args.duration
+    ) or check_case(args)
+    if problem:
         parser.error(problem)
     groups = {"server": args.server_cgroup, "db": args.db_cgroup}
     groups = {name: path for name, path in groups.items() if path is not None}
-    raw = args.expected.read_bytes()
-    if len(raw) > MAX_BYTES:
-        parser.error("expected body exceeds 32 MiB")
-    expected = normalize(raw, args.kind)
-    body = args.body.read_bytes() if args.body else None
-    if body is not None:
-        json.loads(body)
+    try:
+        raw, expected, body = load_inputs(args.expected, args.body, args.kind)
+    except ValueError as error:
+        parser.error(str(error))
     metadata = {
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()

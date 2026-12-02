@@ -5,6 +5,7 @@ from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 
 from benchmarks.soak import main, pick
 
@@ -28,6 +29,40 @@ class SoakTest(unittest.TestCase):
         share = {k: v / 5000 for k, v in Counter(first).items()}
         for case, expected in (("page", 0.4), ("tile", 0.4), ("filter", 0.2)):
             self.assertAlmostEqual(share[case], expected, delta=0.03)
+
+    def test_invalid_plans_are_rejected_before_any_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            expected = Path(tmp, "expected.json")
+            expected.write_text("{}")
+            entry = dict(case="page", weight=1, url="http://x/", expected=str(expected))
+            base = dict(engine="fixture", concurrency=2, duration=1, mix=[entry])
+            plans = (
+                {**base, "mix": [{**entry, "url": "ftp://x/"}]},
+                {**base, "mix": [{**entry, "url": "http://user:pw@x/"}]},
+                {**base, "concurrency": 33},
+                {**base, "engine": "geoserver"},
+                {**base, "mix": [{**entry, "kind": "gs-json"}]},
+                {**base, "engine": "rust", "mix": [{**entry, "case": "other"}]},
+            )
+            for plan in plans:
+                path = Path(tmp, "plan.json")
+                path.write_text(json.dumps(plan))
+                with (
+                    patch("benchmarks.soak.request_sample") as sample,
+                    self.assertRaises(SystemExit),
+                ):
+                    main(["--plan", str(path), "--output", str(Path(tmp, "out.jsonl"))])
+                sample.assert_not_called()
+            big = Path(tmp, "big.json")
+            big.write_bytes(b" " * (32 * 1024 * 1024 + 1))
+            path.write_text(json.dumps({**base, "mix": [{**entry, "expected": str(big)}]}))
+            with self.assertRaises(SystemExit):
+                main(["--plan", str(path), "--output", str(Path(tmp, "out.jsonl"))])
+            body = Path(tmp, "body.json")
+            body.write_text("not json")
+            path.write_text(json.dumps({**base, "mix": [{**entry, "body": str(body)}]}))
+            with self.assertRaises(SystemExit):
+                main(["--plan", str(path), "--output", str(Path(tmp, "out.jsonl"))])
 
     def test_run_writes_mix_samples_and_per_case_summary(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
