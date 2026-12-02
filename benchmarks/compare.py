@@ -112,14 +112,6 @@ def same(expected, actual, kind):
         from benchmarks.geoserver.equivalence import difference
 
         return difference(expected, actual) is None
-    if kind == "gs-mvt":
-        from benchmarks.geoserver.equivalence import coverage
-
-        report = coverage(expected, actual)
-        return all(
-            not (r["missing"] or r["extra"]) and r["extent"][0] == r["extent"][1]
-            for r in report.values()
-        )
     return actual == expected
 
 
@@ -129,7 +121,7 @@ def normalize(payload, kind):
     if kind == "mvt":
         return mvt(payload)
     if kind == "gs-mvt":
-        return payload
+        return [(name, extent, sorted(repr(f[0]) for f in fs)) for name, extent, fs in mvt(payload)]
     if kind == "gs-json":
         from benchmarks.geoserver.equivalence import geojson
 

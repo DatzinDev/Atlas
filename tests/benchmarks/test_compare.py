@@ -254,6 +254,13 @@ class GeoServerKindsTest(unittest.TestCase):
                 sample = request_sample("http://localhost", expected, "gs-json", 1)
             self.assertEqual((sample["outcome"], sample["mismatch"]), ("invalid", "content"))
 
+    def test_geoserver_mvt_counts_ids_and_ignores_geometry(self):
+        expected = normalize(tile(POINTS), "gs-mvt")
+        shifted = [(1, packed(9, 3, 4), (0, 0, 1, 1)), POINTS[1]]
+        self.assertEqual(normalize(tile(shifted), "gs-mvt"), expected)
+        for features in (POINTS[:1], POINTS + POINTS[1:], [POINTS[0], (3, *POINTS[1][1:])]):
+            self.assertNotEqual(normalize(tile(features), "gs-mvt"), expected)
+
     def test_kind_must_match_engine(self):
         base = dict(case="catalog", url="http://x", body=None)
         self.assertIsNotNone(check_case(Namespace(engine="geoserver", kind="json", **base)))
