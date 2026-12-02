@@ -28,7 +28,6 @@
       "url": "FILL: salida de python3 -m benchmarks.geoserver.cases",
       "expected": "FILL: evidence/expected/geojson-query.json",
       "kind": "gs-json",
-      "body": "FILL: evidence/query.json",
       "weight": 20
     }
   ]

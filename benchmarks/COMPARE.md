@@ -108,7 +108,8 @@ plan con `engine`, `revision`, `dataset`, `concurrency`, `duration`, `seed`, `wa
 opcionales y `mix` (cada entrada con `case`, `url`, `expected`, `kind`, `body` y `weight`; 40/40/20
 para página, teselas y filtros). El caso de cada petición sale de la semilla y su número, así que
 la secuencia es reproducible. Cada entrada pasa la misma validación que `compare.py` (URL, límites,
-coherencia de motor y `kind`, tope de `expected` y `body` JSON). Cada muestra lleva su `case` y el resumen trae `by_case`.
+coherencia de motor y `kind`, tope de `expected` y `body` JSON). Cada muestra lleva su `case` y el
+resumen trae `by_case`.
 
 ## Planes de #231
 
@@ -118,4 +119,6 @@ semilla 231). Cada `FILL:` se reemplaza antes de medir con el commit o digest, e
 datos, las URL (en GeoServer, la salida de `benchmarks.geoserver.cases`), las expectativas desde
 PostGIS y los cgroups. Se copian a `docs/rust/evidence/` con los valores y ahí se ejecutan
 (`benchmarks.matrix`, luego `benchmarks.soak`), un motor a la vez. `catalog` y `tilejson` no existen
-en GeoServer y se informan como N/A. El plan de Python queda fuera hasta fijar su SHA y sus rutas.
+en GeoServer y se informan como N/A. En GeoServer `geojson-query` es un GET WFS sin `body`, y el
+`kind` de los planes es `gs-json` o `gs-mvt`, no el `json` o `mvt` que imprime
+`benchmarks.geoserver.cases`. El plan de Python queda fuera hasta fijar su SHA y sus rutas.

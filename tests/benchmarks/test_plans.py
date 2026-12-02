@@ -36,3 +36,8 @@ class PlansTest(unittest.TestCase):
         self.assertFalse(
             any(c["options"]["kind"].startswith("gs-") for c in load("matrix-rust")["cases"])
         )
+
+    def test_geoserver_plans_never_send_a_body(self):
+        matrix = [c.get("options", {}) for c in load("matrix-geoserver")["cases"]]
+        soak = load("soak-geoserver")["mix"]
+        self.assertFalse(any("body" in entry for entry in matrix + soak))
