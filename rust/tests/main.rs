@@ -445,6 +445,7 @@ fn http_fallback_public_probes_and_nosniff() {
     assert_eq!(status, 414, "{head}");
     assert!(body.is_empty(), "{head}");
     assert!(header(&head, "x-request-id:").is_none(), "{head}");
+    assert!(header(&head, "x-content-type-options:").is_none(), "{head}");
 
     // 100 health ids: distinct, well-formed and sharing the process nonce.
     let ids: HashSet<_> = (0..100)
