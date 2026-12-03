@@ -9,6 +9,10 @@ listed here; see [docs/changelog.md](docs/changelog.md) for when and how to upda
 
 ## Unreleased
 
+### Bug Fixes
+
+* **catalog:** return null extent without rows and limit it to filtered rows ([66d354d](https://github.com/DatzinDev/Atlas/commit/66d354d))
+
 ## 0.1.0 - 2026-10-19
 
 ### Features

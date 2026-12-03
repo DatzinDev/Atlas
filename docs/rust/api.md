@@ -88,8 +88,11 @@ spatial_ref_sys, solo 2D (Z/M es 400) y un único tipo o exactamente X+MultiX (P
 POLYGON), publicado como MultiX; otra mezcla es 400. Una relación sin filas no nulas y sin typmod
 es 400: declarar la columna como geometry(Tipo,SRID).
 El detalle y el listado público (y metadata admin) incluyen extent [minx,miny,maxx,maxy] en
-EPSG:4326 o null si no hay filas. Se calcula en POST/PATCH en la misma inspección: tablas y vistas
-materializadas usan ST_EstimatedExtent (si no hay estadísticas, ST_Extent); vistas, ST_Extent.
+EPSG:4326 o null si no hay filas con geometría. Se calcula en POST/PATCH en la misma inspección:
+sin filter fijo, si queda alguna geometría no nula, tablas y vistas materializadas usan
+ST_EstimatedExtent (si no hay estadísticas, ST_Extent) y vistas, ST_Extent; las estadísticas de
+una tabla vaciada no cuentan. Con filter fijo es ST_Extent exacto de las filas que deja ver, para
+no revelar la extensión de las ocultas: recorre la relación aplicando el filtro.
 Se reproyecta con ST_Transform en PostGIS y se acota a [-180,-90,180,90], sujeto a
 statement_timeout (exceso 504 query_timeout). Es una foto del momento de publicar: no sigue los
 cambios de datos y se refresca con PATCH. Un extent guardado no finito, invertido o fuera de rango
