@@ -10,7 +10,9 @@ import re
 import struct
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from itertools import count
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -107,11 +109,25 @@ def mvt(payload):
     return sorted(layers, key=repr)
 
 
+def same(expected, actual, kind):
+    if kind == "gs-json":
+        from benchmarks.geoserver.equivalence import difference
+
+        return difference(expected, actual) is None
+    return actual == expected
+
+
 def normalize(payload, kind):
     if kind == "bytes":
         return payload
     if kind == "mvt":
         return mvt(payload)
+    if kind == "gs-mvt":
+        return [(name, extent, sorted(repr(f[0]) for f in fs)) for name, extent, fs in mvt(payload)]
+    if kind == "gs-json":
+        from benchmarks.geoserver.equivalence import geojson
+
+        return geojson(payload)
     # Preserve numeric spelling/precision and distinguish numbers from strings and booleans.
     return json.loads(payload, parse_int=lambda n: ("int", n), parse_float=lambda n: ("float", n))
 
@@ -127,6 +143,12 @@ def mismatch(expected, actual, kind):
             return sorted(repr(f.get("id") if isinstance(f, dict) else f) for f in features)
         return None
 
+    if kind == "gs-json":
+        from benchmarks.geoserver.equivalence import difference
+
+        return difference(expected, actual) or "content"
+    if kind == "gs-mvt":
+        return "coverage"
     want, got = ids(expected), ids(actual)
     if want is None or got is None:
         return "content"
@@ -155,11 +177,16 @@ def request_sample(url, expected, kind, timeout, body=None):
             sample["outcome"] = "rejected"
         elif response.code == 200:
             sample["outcome"] = "invalid"
-            actual = normalize(payload, kind)
-            if actual == expected:
-                sample["outcome"] = "valid"
+            try:
+                actual = normalize(payload, kind)
+                equal = same(expected, actual, kind)
+            except (KeyError, TypeError) as error:
+                sample.update(error_type=type(error).__name__, mismatch="content")
             else:
-                sample["mismatch"] = mismatch(expected, actual, kind)
+                if equal:
+                    sample["outcome"] = "valid"
+                else:
+                    sample["mismatch"] = mismatch(expected, actual, kind)
         if response.code != 200 and payload[:1] == b"{":
             sample["code"] = json.loads(payload).get("code")
     except (OSError, URLError, http.client.HTTPException, ValueError) as error:
@@ -180,6 +207,12 @@ def cgroup(path):
 
 
 def check_case(args):
+    if args.engine == "geoserver":
+        if args.kind not in ("gs-json", "gs-mvt"):
+            return "geoserver requires --kind gs-json or gs-mvt"
+        return None
+    if args.kind.startswith("gs-"):
+        return "gs kinds are only for --engine geoserver"
     if args.engine != "rust":
         return None
     method, kind, suffix = RUST_CASES.get(args.case, (None, None, None))
@@ -192,6 +225,55 @@ def check_case(args):
     return None
 
 
+def check_load(url, concurrency, warmup, timeout, samples=1, duration=None):
+    parts = urlsplit(url)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username
+        or parts.password
+    ):
+        return "use an HTTP(S) URL without credentials"
+    if not (
+        1 <= samples <= 100000
+        and 0 <= warmup <= 10000
+        and 1 <= concurrency <= 32
+        and 0 < timeout <= 300
+        and (duration is None or 0 < duration <= 7200)
+    ):
+        return "invalid load budget"
+    return None
+
+
+def load_inputs(expected, body, kind):
+    """Read the expected body (capped) and the optional request body (must be JSON)."""
+    raw = expected.read_bytes()
+    if len(raw) > MAX_BYTES:
+        raise ValueError("expected body exceeds 32 MiB")
+    payload = Path(body).read_bytes() if body else None
+    if payload is not None:
+        json.loads(payload)
+    return raw, normalize(raw, kind), payload
+
+
+def drive(call, concurrency, samples, duration, collect):
+    """Closed-loop load: a fixed sample count, or workers looping until the duration ends."""
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        if duration is None:
+            for sample in pool.map(call, range(samples)):
+                collect(sample)
+            return
+        deadline, lock, counter = perf_counter() + duration, Lock(), count()
+
+        def worker(_):
+            while perf_counter() < deadline:
+                sample = call(next(counter))
+                with lock:
+                    collect(sample)
+
+        list(pool.map(worker, range(concurrency)))
+
+
 def summarize(samples, elapsed):
     valid = [s for s in samples if s["outcome"] == "valid"]
     times = sorted(s["ms"] for s in valid)
@@ -202,6 +284,7 @@ def summarize(samples, elapsed):
         },
         p50_ms=times[math.ceil(len(times) * 0.50) - 1] if times else None,
         p95_ms=times[math.ceil(len(times) * 0.95) - 1] if times else None,
+        p99_ms=times[math.ceil(len(times) * 0.99) - 1] if len(times) >= 1000 else None,
         valid_requests_per_second=len(valid) / elapsed if elapsed else 0,
         valid_bytes=sum(s["bytes"] for s in valid),
         wall_seconds=elapsed,
@@ -215,7 +298,9 @@ def main(argv=None):
     parser.add_argument("--expected", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--body", type=Path, help="JSON file; enables POST instead of GET")
-    parser.add_argument("--kind", choices=("json", "bytes", "mvt"), default="json")
+    parser.add_argument(
+        "--kind", choices=("json", "bytes", "mvt", "gs-json", "gs-mvt"), default="json"
+    )
     parser.add_argument("--pin", type=Path, action="append", default=[], help="file to hash")
     for name in ("server", "db"):
         parser.add_argument(f"--{name}-cgroup", type=Path, help="cgroup v2 directory")
@@ -223,28 +308,19 @@ def main(argv=None):
     parser.add_argument("--warmup", type=int, default=10)
     parser.add_argument("--concurrency", type=int, default=1)
     parser.add_argument("--timeout", type=float, default=30)
+    parser.add_argument("--duration", type=float, help="seconds of load; replaces --samples")
     args = parser.parse_args(argv)
-    url = urlsplit(args.url)
-    if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password:
-        parser.error("use an HTTP(S) URL without credentials")
-    if not (
-        1 <= args.samples <= 100000
-        and 0 <= args.warmup <= 10000
-        and 1 <= args.concurrency <= 32
-        and 0 < args.timeout <= 300
-    ):
-        parser.error("invalid load budget")
-    if problem := check_case(args):
+    problem = check_load(
+        args.url, args.concurrency, args.warmup, args.timeout, args.samples, args.duration
+    ) or check_case(args)
+    if problem:
         parser.error(problem)
     groups = {"server": args.server_cgroup, "db": args.db_cgroup}
     groups = {name: path for name, path in groups.items() if path is not None}
-    raw = args.expected.read_bytes()
-    if len(raw) > MAX_BYTES:
-        parser.error("expected body exceeds 32 MiB")
-    expected = normalize(raw, args.kind)
-    body = args.body.read_bytes() if args.body else None
-    if body is not None:
-        json.loads(body)
+    try:
+        raw, expected, body = load_inputs(args.expected, args.body, args.kind)
+    except ValueError as error:
+        parser.error(str(error))
     metadata = {
         key: str(value) if isinstance(value, Path) else value
         for key, value in vars(args).items()
@@ -273,6 +349,10 @@ def main(argv=None):
         def call(_):
             return request_sample(args.url, expected, args.kind, args.timeout, body)
 
+        def collect(sample):
+            samples.append(sample)
+            record(dict(type="sample", **sample))
+
         record(dict(type="metadata", **metadata))
         try:
             for i in range(args.warmup):
@@ -281,10 +361,7 @@ def main(argv=None):
                 if sample["outcome"] != "valid":
                     return 1
             start = perf_counter()
-            with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-                for sample in pool.map(call, range(args.samples)):
-                    samples.append(sample)
-                    record(dict(type="sample", **sample))
+            drive(call, args.concurrency, args.samples, args.duration, collect)
             finished = True
         finally:
             summary = summarize(samples, perf_counter() - start if start is not None else 0)
@@ -293,7 +370,7 @@ def main(argv=None):
             except OSError:  # a cgroup vanished (e.g. container stopped): still write the summary
                 summary["resources"] = None
             record(dict(type="summary", finished=finished, samples=len(samples), **summary))
-    return 0 if finished and summary["counts"]["valid"] == args.samples else 1
+    return 0 if finished and summary["counts"]["valid"] == len(samples) else 1
 
 
 if __name__ == "__main__":

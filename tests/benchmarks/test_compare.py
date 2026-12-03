@@ -102,6 +102,12 @@ class ProbeTests(unittest.TestCase):
                 with self.assertRaises(FileExistsError):
                     main(args)
                 output.unlink()
+                timed = [*args[:-4], "--duration", "0.3", "--concurrency", "2"]
+                self.assertEqual(main(timed), 0)
+                rows = [json.loads(line) for line in output.read_text().splitlines()]
+                self.assertEqual(rows[-1]["counts"]["valid"], rows[-1]["samples"])
+                self.assertGreater(rows[-1]["samples"], 2)
+                output.unlink()
                 with (
                     patch("benchmarks.compare.request_sample", side_effect=KeyboardInterrupt),
                     self.assertRaises(KeyboardInterrupt),
@@ -218,3 +224,51 @@ class ProbeTests(unittest.TestCase):
             server.shutdown()
             thread.join()
             server.server_close()
+
+
+class GeoServerKindsTest(unittest.TestCase):
+    def test_p99_needs_a_thousand_valid_samples(self):
+        few = [dict(outcome="valid", ms=i, bytes=1) for i in range(999)]
+        self.assertIsNone(summarize(few, 1)["p99_ms"])
+        many = [dict(outcome="valid", ms=i, bytes=1) for i in range(1000)]
+        self.assertEqual(summarize(many, 1)["p99_ms"], 989)
+
+    def test_geoserver_json_ignores_envelope_and_names_difference(self):
+        feature = (
+            '{"id":"t.7","geometry":{"type":"Point","coordinates":[1,2]},'
+            '"properties":{"id":7,"a":1}}'
+        )
+        want = normalize(b'{"features":[%s]}' % feature.encode(), "gs-json")
+        wrapped = b'{"totalFeatures":1,"features":[%s]}' % feature.encode()
+        self.assertEqual(normalize(wrapped, "gs-json"), want)
+        other = normalize(wrapped.replace(b'"a":1', b'"a":2'), "gs-json")
+        self.assertEqual(mismatch(want, other, "gs-json"), "properties")
+
+    def test_geoserver_json_without_geometry_or_features_is_an_invalid_sample(self):
+        point = b'{"id":"t.1","geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}'
+        expected = normalize(b'{"features":[%s]}' % point, "gs-json")
+        bodies = (
+            b'{"features":[{"id":"t.1","geometry":null,"properties":{}}]}',
+            b'{"exceptions":[]}',
+        )
+        for body in bodies:
+            with patch("benchmarks.compare.build_opener") as opener:
+                response = opener.return_value.open.return_value
+                response.__enter__.return_value = response
+                response.code = 200
+                response.read.return_value = body
+                sample = request_sample("http://localhost", expected, "gs-json", 1)
+            self.assertEqual((sample["outcome"], sample["mismatch"]), ("invalid", "content"))
+
+    def test_geoserver_mvt_counts_ids_and_ignores_geometry(self):
+        expected = normalize(tile(POINTS), "gs-mvt")
+        shifted = [(1, packed(9, 3, 4), (0, 0, 1, 1)), POINTS[1]]
+        self.assertEqual(normalize(tile(shifted), "gs-mvt"), expected)
+        for features in (POINTS[:1], POINTS + POINTS[1:], [POINTS[0], (3, *POINTS[1][1:])]):
+            self.assertNotEqual(normalize(tile(features), "gs-mvt"), expected)
+
+    def test_kind_must_match_engine(self):
+        base = dict(case="catalog", url="http://x", body=None)
+        self.assertIsNotNone(check_case(Namespace(engine="geoserver", kind="json", **base)))
+        self.assertIsNone(check_case(Namespace(engine="geoserver", kind="gs-json", **base)))
+        self.assertIsNotNone(check_case(Namespace(engine="python", kind="gs-mvt", **base)))
