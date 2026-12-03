@@ -18,9 +18,12 @@ pub async fn inspect(
     dataset.validate(&config.allowed_schemas)?;
     let source = &dataset.source;
     // ponytail: an unparsable fixed filter is reported later by selection::fixed.
+    let fixed = super::selection::fixed(dataset, &config.limits)
+        .ok()
+        .flatten();
     let mut hidden = Vec::new();
-    if let Ok(Some(predicate)) = super::selection::fixed(dataset, &config.limits) {
-        fields(&predicate, &mut hidden);
+    if let Some(predicate) = &fixed {
+        fields(predicate, &mut hidden);
     }
     hidden.retain(|field| !dataset.properties.contains(field));
     hidden.sort();
@@ -211,33 +214,61 @@ pub async fn inspect(
                 .ok_or(Error::InvalidRequest)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    // Densify the box before ST_Transform so curved edges of projected CRSs stay inside.
-    let mut query = sqlx::QueryBuilder::new(
-        "SELECT least(greatest(ST_XMin(e),-180),180)::float8 AS minx, least(greatest(ST_YMin(e),-90),90)::float8 AS miny, least(greatest(ST_XMax(e),-180),180)::float8 AS maxx, least(greatest(ST_YMax(e),-90),90)::float8 AS maxy FROM (SELECT ST_Transform(ST_Segmentize(ST_SetSRID(b::geometry, ",
-    );
-    query.push_bind(srid).push(
-        "), greatest(ST_XMax(b)-ST_XMin(b), ST_YMax(b)-ST_YMin(b), 1e-9)/32), 4326) AS e FROM (SELECT coalesce(",
-    );
-    // ponytail: ST_EstimatedExtent rejects relation names containing '"', so ST_Extent is used for those.
-    if kind == "v" || source.schema.contains('"') || source.table.contains('"') {
-        query.push("NULL::box2d");
-    } else {
+    let mut meta = Metadata {
+        geometry_column,
+        geometry_type,
+        srid,
+        id_column,
+        id_type: id.data_type.clone(),
+        attributes: published,
+        filter_attributes,
+        extent: None,
+    };
+    let geometry = quote_identifier(&meta.geometry_column);
+    // MATERIALIZED evaluates the box once; inlined, it would run once per reference.
+    let mut query = sqlx::QueryBuilder::new("WITH s AS MATERIALIZED (SELECT ");
+    if let Some(predicate) = fixed {
+        // A fixed filter hides rows: the extent covers only the visible ones, exactly.
+        let selection =
+            super::selection::prepare(&mut tx, Some(predicate), None, None, &meta).await?;
         query
-            .push("ST_EstimatedExtent(")
-            .push_bind(&source.schema)
-            .push(", ")
-            .push_bind(&source.table)
-            .push(", ")
-            .push_bind(geometry_column.clone())
-            .push(")");
+            .push("(SELECT ST_Extent(")
+            .push(&geometry)
+            .push(") FROM ")
+            .push(&relation_name)
+            .push(" WHERE ");
+        selection.append(&mut query)?;
+        query.push(")");
+    } else {
+        // Statistics outlive the rows they describe: with no geometry left there is no extent.
+        query
+            .push("CASE WHEN EXISTS(SELECT 1 FROM ")
+            .push(&relation_name)
+            .push(" WHERE ")
+            .push(&geometry)
+            .push(" IS NOT NULL) THEN coalesce(");
+        // ponytail: ST_EstimatedExtent rejects relation names containing '"', so ST_Extent is used for those.
+        if kind == "v" || source.schema.contains('"') || source.table.contains('"') {
+            query.push("NULL::box2d");
+        } else {
+            query
+                .push("ST_EstimatedExtent(")
+                .push_bind(&source.schema)
+                .push(", ")
+                .push_bind(&source.table)
+                .push(", ")
+                .push_bind(meta.geometry_column.clone())
+                .push(")");
+        }
+        query
+            .push(", (SELECT ST_Extent(")
+            .push(&geometry)
+            .push(") FROM ")
+            .push(&relation_name)
+            .push(")) END");
     }
-    query
-        .push(", (SELECT ST_Extent(")
-        .push(quote_identifier(&geometry_column))
-        .push(") FROM ")
-        .push(&relation_name)
-        .push(")) AS b) s WHERE b IS NOT NULL) t");
-    let extent: Option<[f64; 4]> = match query
+    close_extent(&mut query, srid);
+    meta.extent = match query
         .build()
         .fetch_optional(&mut *tx)
         .await
@@ -252,16 +283,18 @@ pub async fn inspect(
         None => None,
     };
     tx.rollback().await.map_err(error)?;
-    Ok(Metadata {
-        geometry_column,
-        geometry_type,
-        srid,
-        id_column,
-        id_type: id.data_type.clone(),
-        attributes: published,
-        filter_attributes,
-        extent,
-    })
+    Ok(meta)
+}
+
+/// Closes the box opened in `inspect` and reprojects it to EPSG:4326, clamped to the world range.
+fn close_extent(query: &mut sqlx::QueryBuilder<sqlx::Postgres>, srid: i32) {
+    // Densify the box before ST_Transform so curved edges of projected CRSs stay inside.
+    query
+        .push(" AS b), t AS MATERIALIZED (SELECT ST_Transform(ST_Segmentize(ST_SetSRID(b::geometry, ")
+        .push_bind(srid)
+        .push(
+            "), greatest(ST_XMax(b)-ST_XMin(b), ST_YMax(b)-ST_YMin(b), 1e-9)/32), 4326) AS e FROM s WHERE b IS NOT NULL) SELECT least(greatest(ST_XMin(e),-180),180)::float8 AS minx, least(greatest(ST_YMin(e),-90),90)::float8 AS miny, least(greatest(ST_XMax(e),-180),180)::float8 AS maxx, least(greatest(ST_YMax(e),-90),90)::float8 AS maxy FROM t",
+        );
 }
 
 fn fields(predicate: &Predicate, out: &mut Vec<String>) {

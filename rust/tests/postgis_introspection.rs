@@ -538,6 +538,12 @@ async fn extent_is_a_clamped_epsg4326_snapshot_of_the_published_geometry() {
         "ANALYZE introspection_extent.\"odd\"\"name\"".into(),
         format!("CREATE TABLE introspection_extent.empty(id integer PRIMARY KEY, geom geometry(Point,4326)) {off}"),
         "CREATE VIEW introspection_extent.empty_view AS SELECT id, geom FROM introspection_extent.empty".into(),
+        // ANALYZE on an emptied table keeps the old statistics, and ST_EstimatedExtent with them.
+        format!("CREATE TABLE introspection_extent.emptied(id integer PRIMARY KEY, geom geometry(Point,4326)) {off}"),
+        format!("INSERT INTO introspection_extent.emptied VALUES {points}"),
+        "ANALYZE introspection_extent.emptied".into(),
+        "DELETE FROM introspection_extent.emptied".into(),
+        "ANALYZE introspection_extent.emptied".into(),
         // STABLE lets the planner skip the unused geometry, so only the extent waits on it.
         "CREATE FUNCTION introspection_extent.slow_point() RETURNS geometry LANGUAGE sql STABLE AS $$ SELECT pg_sleep(5); SELECT ST_SetSRID(ST_Point(0,0),4326) $$".into(),
         "CREATE VIEW introspection_extent.slow AS SELECT 1 AS id, introspection_extent.slow_point()::geometry(Point,4326) AS geom".into(),
@@ -594,6 +600,23 @@ async fn extent_is_a_clamped_epsg4326_snapshot_of_the_published_geometry() {
     // No rows means no extent, not an error.
     assert_eq!(extent("empty", None).await, None);
     assert_eq!(extent("empty_view", Some("id")).await, None);
+    assert_eq!(extent("emptied", None).await, None);
+    // A fixed filter limits the extent to the rows it lets through, even with statistics.
+    let only = |id: i32| -> Dataset {
+        serde_json::from_value(serde_json::json!({
+            "id": "test",
+            "title": "Test",
+            "source": {"schema": schema, "table": "analyzed"},
+            "properties": ["id"],
+            "filter": {"op": "eq", "field": "id", "value": id},
+        }))
+        .unwrap()
+    };
+    assert_eq!(
+        inspect(&db, &config, &only(2)).await.unwrap().extent,
+        Some([-98.0, 21.0, -98.0, 21.0])
+    );
+    assert_eq!(inspect(&db, &config, &only(3)).await.unwrap().extent, None);
     // The extent runs under statement_timeout.
     assert_eq!(
         inspect(
@@ -707,11 +730,14 @@ async fn unique_index_on_materialized_view_avoids_the_full_uniqueness_scan() {
         .await
     };
 
-    // A unique, valid, total index on `id`: only the NULL probe runs, no full walk.
+    // A unique, valid, total index on `id`: only the NULL and non-empty probes run, no full walk.
     let before = reads(&db, schema, "indexed").await;
     assert_eq!(publish("indexed").await.unwrap().id_column, "id");
     let after = reads(&db, schema, "indexed").await;
-    assert_eq!(after.0, before.0, "sequential scans on an indexed view");
+    assert!(
+        after.0 - before.0 <= 1,
+        "sequential scans on an indexed view: {before:?} -> {after:?}"
+    );
     assert!(
         after.1 - before.1 < 2000,
         "tuples read: {before:?} -> {after:?}"

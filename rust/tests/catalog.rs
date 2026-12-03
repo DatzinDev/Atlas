@@ -23,7 +23,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         "DROP SCHEMA IF EXISTS catalog_test CASCADE",
         "CREATE SCHEMA catalog_test",
         "CREATE TABLE catalog_test.source(id bigint PRIMARY KEY, geom geometry(Point,4326), tenant_id int4) WITH (autovacuum_enabled=false)",
-        "INSERT INTO catalog_test.source VALUES (1,ST_SetSRID(ST_Point(0,0),4326))",
+        "INSERT INTO catalog_test.source VALUES (1,ST_SetSRID(ST_Point(0,0),4326),7)",
         "DELETE FROM atlas_catalog.datasets WHERE id IN ('persist_test','invalid_test','hidden_test')",
         "DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='atlas_service_block') THEN CREATE ROLE atlas_service_block NOLOGIN; END IF; END $$",
         "GRANT USAGE ON SCHEMA atlas_catalog,catalog_test TO atlas_service_block",
