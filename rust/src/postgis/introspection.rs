@@ -240,32 +240,31 @@ pub async fn inspect(
         selection.append(&mut query)?;
         query.push(")");
     } else {
-        // Statistics outlive the rows they describe: with no geometry left there is no extent.
-        query
-            .push("CASE WHEN EXISTS(SELECT 1 FROM ")
-            .push(&relation_name)
-            .push(" WHERE ")
-            .push(&geometry)
-            .push(" IS NOT NULL) THEN coalesce(");
+        query.push("coalesce(");
         // ponytail: ST_EstimatedExtent rejects relation names containing '"', so ST_Extent is used for those.
         if kind == "v" || source.schema.contains('"') || source.table.contains('"') {
             query.push("NULL::box2d");
         } else {
+            // Statistics outlive their rows: with no geometry left the estimate is skipped.
             query
-                .push("ST_EstimatedExtent(")
+                .push("CASE WHEN EXISTS(SELECT 1 FROM ")
+                .push(&relation_name)
+                .push(" WHERE ")
+                .push(&geometry)
+                .push(" IS NOT NULL) THEN ST_EstimatedExtent(")
                 .push_bind(&source.schema)
                 .push(", ")
                 .push_bind(&source.table)
                 .push(", ")
                 .push_bind(meta.geometry_column.clone())
-                .push(")");
+                .push(") END");
         }
         query
             .push(", (SELECT ST_Extent(")
             .push(&geometry)
             .push(") FROM ")
             .push(&relation_name)
-            .push(")) END");
+            .push("))");
     }
     close_extent(&mut query, srid);
     meta.extent = match query

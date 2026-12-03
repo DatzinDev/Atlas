@@ -191,7 +191,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
     .await;
     let legacy = catalog.get("hidden_test").await.unwrap().metadata;
     assert!(legacy.filter_attributes.is_empty());
-    // The extent is stored with the publication: one point, no statistics, so exact.
+    // The extent is stored with the publication: exact over the one row the fixed filter shows.
     assert_eq!(legacy.extent, Some([0.0, 0.0, 0.0, 0.0]));
     // Rows written before the extent existed decode as `null`.
     edit(format!(

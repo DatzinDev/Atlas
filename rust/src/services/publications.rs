@@ -377,9 +377,8 @@ impl Publications {
                 Error::DatasetNotFound => Error::InvalidRequest,
                 other => other,
             })?;
-        let fixed = fixed(dataset, &self.config.limits)?;
-        let mut tx = self.database.begin_read().await?;
-        prepare(&mut tx, fixed, None, None, &meta).await?;
+        // inspect already prepared a parsable fixed filter; only a parse error is left to report.
+        fixed(dataset, &self.config.limits)?;
         Ok(meta)
     }
 }

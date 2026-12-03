@@ -678,7 +678,8 @@ async fn unique_index_on_materialized_view_avoids_the_full_uniqueness_scan() {
             "CREATE MATERIALIZED VIEW introspection_unique.null_indexed AS {big} UNION ALL SELECT NULL, 0, {point}"
         ),
         "CREATE UNIQUE INDEX ON introspection_unique.null_indexed(id)".into(),
-        // Statistics make the extent an estimate, so only the uniqueness check can read rows.
+        // Statistics make the extent an estimate: besides the uniqueness check only its
+        // non-empty probe reads rows, and it stops at the first one.
         "ANALYZE introspection_unique.indexed".into(),
         "ANALYZE introspection_unique.unindexed".into(),
     ];
