@@ -1,0 +1,53 @@
+{
+  "config": {
+    "datastore": {
+      "Estimated extends": "false",
+      "Expose primary keys": "true",
+      "Loose bbox": "false",
+      "database": "atlas_bench_osm",
+      "dbtype": "postgis",
+      "host": "postgis",
+      "max connections": "10",
+      "port": "5432",
+      "schema": "osm",
+      "user": "atlas"
+    },
+    "feature_settings": {
+      "numDecimals": 9,
+      "skipNumberMatched": true
+    },
+    "layers": [
+      [
+        "points",
+        "points"
+      ],
+      [
+        "lines",
+        "lines"
+      ],
+      [
+        "polygons",
+        "polygons"
+      ]
+    ]
+  },
+  "config_sha256": "7034f30d485d28d911a6da9e0f7a408f9ff2376ce48efc466b997be07db1bd62",
+  "container": {
+    "image": "atlas-bench-geoserver:3.0.2",
+    "image_id": "sha256:26eb9e6c786e1124ede1454f34fbd12ee1864ef4659863fca9753e7e3304f85d",
+    "java_opts": "-Xms640m -Xmx640m",
+    "java_version": "jdk-21.0.12.1+1",
+    "memory": 1073741824,
+    "nano_cpus": 2000000000
+  },
+  "dockerfile_sha256": "db4f3a696c89c06b3b8abc01506be8a29ffa74317aec5eb3f576a2bff20c5fc5",
+  "engine": "geoserver",
+  "gwc_layers": [],
+  "vectortiles": "3.0.2",
+  "versions": {
+    "GeoServer": "3.0.2",
+    "GeoTools": "35.2",
+    "GeoWebCache": "2.0.2"
+  },
+  "workspace": "atlas_bench"
+}

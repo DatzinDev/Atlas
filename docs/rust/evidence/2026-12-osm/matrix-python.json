@@ -1,0 +1,125 @@
+{
+ "engine": "python",
+ "revision": "a8f3f26f3ddb8a99dbf6fc76a4545fe281ad1b6f",
+ "dataset": "ac993b8b3e8774982c17c03187c514d1ca845d9b254c94f5aabacaaba6d8a056",
+ "concurrency": [
+  1,
+  4,
+  16
+ ],
+ "repetitions": 3,
+ "options": {
+  "duration": 60,
+  "warmup": 10,
+  "server-cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/atlas-bench-python.scope",
+  "db-cgroup": "/sys/fs/cgroup/system.slice/docker-6b34cf52474e3fded4489c768b392c36888e2a4b20671ff31bbe138fa7341db2.scope",
+  "pin": [
+   "/home/zamax/.cache/atlas-bench/python-freeze.txt",
+   "benchmarks/python_app.py",
+   "benchmarks/oracle.py",
+   "benchmarks/osm/load.sql",
+   "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/prepare.py"
+  ]
+ },
+ "cases": [
+  {
+   "label": "catalog",
+   "case": "catalog",
+   "url": "http://127.0.0.1:8082/atlas/layers",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/catalog.snapshot.json",
+   "options": {
+    "kind": "json"
+   }
+  },
+  {
+   "label": "page-points",
+   "case": "geojson-page",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=points&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/page-points.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "query-points",
+   "case": "geojson-query",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=points&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id&ATLAS_FILTER=%7B%22op%22%3A%22and%22%2C%22args%22%3A%5B%7B%22op%22%3A%22intersects%22%2C%22geometry%22%3A%7B%22type%22%3A%22Polygon%22%2C%22coordinates%22%3A%5B%5B%5B-99.15%2C19.42%5D%2C%5B-99.12%2C19.42%5D%2C%5B-99.12%2C19.44%5D%2C%5B-99.15%2C19.44%5D%2C%5B-99.15%2C19.42%5D%5D%5D%7D%2C%22srid%22%3A4326%7D%2C%7B%22op%22%3A%22eq%22%2C%22field%22%3A%22kind%22%2C%22value%22%3A%22crossing%22%7D%5D%7D&propertyName=name%2Ckind%2Cgeom",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/query-points.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "tile-points",
+   "case": "mvt-tile",
+   "url": "http://127.0.0.1:8082/atlas/tiles/points/14/3680/7290.mvt",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/tile-points.mvt",
+   "options": {
+    "kind": "mvt"
+   }
+  },
+  {
+   "label": "page-lines",
+   "case": "geojson-page",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=lines&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/page-lines.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "query-lines",
+   "case": "geojson-query",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=lines&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id&ATLAS_FILTER=%7B%22op%22%3A%22and%22%2C%22args%22%3A%5B%7B%22op%22%3A%22intersects%22%2C%22geometry%22%3A%7B%22type%22%3A%22Polygon%22%2C%22coordinates%22%3A%5B%5B%5B-99.15%2C19.42%5D%2C%5B-99.12%2C19.42%5D%2C%5B-99.12%2C19.44%5D%2C%5B-99.15%2C19.44%5D%2C%5B-99.15%2C19.42%5D%5D%5D%7D%2C%22srid%22%3A4326%7D%2C%7B%22op%22%3A%22eq%22%2C%22field%22%3A%22kind%22%2C%22value%22%3A%22residential%22%7D%5D%7D&propertyName=name%2Ckind%2Cgeom",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/query-lines.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "tile-lines",
+   "case": "mvt-tile",
+   "url": "http://127.0.0.1:8082/atlas/tiles/lines/14/3680/7290.mvt",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/tile-lines.mvt",
+   "options": {
+    "kind": "mvt"
+   }
+  },
+  {
+   "label": "page-polygons",
+   "case": "geojson-page",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=polygons&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/page-polygons.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "query-polygons",
+   "case": "geojson-query",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=polygons&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id&ATLAS_FILTER=%7B%22op%22%3A%22and%22%2C%22args%22%3A%5B%7B%22op%22%3A%22intersects%22%2C%22geometry%22%3A%7B%22type%22%3A%22Polygon%22%2C%22coordinates%22%3A%5B%5B%5B-99.15%2C19.42%5D%2C%5B-99.12%2C19.42%5D%2C%5B-99.12%2C19.44%5D%2C%5B-99.15%2C19.44%5D%2C%5B-99.15%2C19.42%5D%5D%5D%7D%2C%22srid%22%3A4326%7D%2C%7B%22op%22%3A%22eq%22%2C%22field%22%3A%22kind%22%2C%22value%22%3A%22building%22%7D%5D%7D&propertyName=name%2Ckind%2Cgeom",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/query-polygons.json",
+   "options": {
+    "kind": "gs-json"
+   }
+  },
+  {
+   "label": "tile-polygons",
+   "case": "mvt-tile",
+   "url": "http://127.0.0.1:8082/atlas/tiles/polygons/14/3680/7290.mvt",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/tile-polygons.mvt",
+   "options": {
+    "kind": "mvt"
+   }
+  },
+  {
+   "label": "export-points",
+   "case": "export",
+   "url": "http://127.0.0.1:8082/atlas/layers/points/download?format=geojson&ATLAS_FILTER=%7B%22op%22%3A%22intersects%22%2C%22geometry%22%3A%7B%22type%22%3A%22Polygon%22%2C%22coordinates%22%3A%5B%5B%5B-99.15%2C19.42%5D%2C%5B-99.12%2C19.42%5D%2C%5B-99.12%2C19.44%5D%2C%5B-99.15%2C19.44%5D%2C%5B-99.15%2C19.42%5D%5D%5D%7D%2C%22srid%22%3A4326%7D",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/export-points.json",
+   "options": {
+    "kind": "set-json"
+   }
+  }
+ ]
+}
