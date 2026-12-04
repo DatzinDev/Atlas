@@ -110,7 +110,7 @@ def mvt(payload):
 
 
 def same(expected, actual, kind):
-    if kind == "gs-json":
+    if kind in ("gs-json", "set-json"):
         from benchmarks.geoserver.equivalence import difference
 
         return difference(expected, actual) is None
@@ -128,6 +128,10 @@ def normalize(payload, kind):
         from benchmarks.geoserver.equivalence import geojson
 
         return geojson(payload)
+    if kind == "set-json":  # exports promise no order: compare by content sorted by id
+        from benchmarks.geoserver.equivalence import geojson
+
+        return sorted(geojson(payload), key=lambda f: repr(f[0]))
     # Preserve numeric spelling/precision and distinguish numbers from strings and booleans.
     return json.loads(payload, parse_int=lambda n: ("int", n), parse_float=lambda n: ("float", n))
 
@@ -143,7 +147,7 @@ def mismatch(expected, actual, kind):
             return sorted(repr(f.get("id") if isinstance(f, dict) else f) for f in features)
         return None
 
-    if kind == "gs-json":
+    if kind in ("gs-json", "set-json"):
         from benchmarks.geoserver.equivalence import difference
 
         return difference(expected, actual) or "content"
@@ -211,8 +215,11 @@ def check_case(args):
         if args.kind not in ("gs-json", "gs-mvt"):
             return "geoserver requires --kind gs-json or gs-mvt"
         return None
-    if args.kind.startswith("gs-"):
-        return "gs kinds are only for --engine geoserver"
+    if args.kind == "set-json" and args.case != "export":
+        return "set-json is only for the unordered export"
+    # Python serializes floats itself: compared by content, like GeoServer, never by spelling.
+    if args.kind == "gs-mvt" or args.kind == "gs-json" and args.engine != "python":
+        return "gs kinds are only for --engine geoserver (gs-json also python)"
     if args.engine != "rust":
         return None
     method, kind, suffix = RUST_CASES.get(args.case, (None, None, None))
@@ -220,7 +227,7 @@ def check_case(args):
         return f"rust case must be one of {sorted(RUST_CASES)}"
     if not re.fullmatch(r"(/[^?#]*)?/api/v1" + suffix, urlsplit(args.url).path):
         return f"URL path does not match the Rust route for {args.case}"
-    if (args.body is not None) != (method == "POST") or args.kind != kind:
+    if (args.body is not None) != (method == "POST") or args.kind not in (kind, "set-json"):
         return f"{args.case} requires {method} with --kind {kind}"
     return None
 
@@ -299,7 +306,7 @@ def main(argv=None):
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--body", type=Path, help="JSON file; enables POST instead of GET")
     parser.add_argument(
-        "--kind", choices=("json", "bytes", "mvt", "gs-json", "gs-mvt"), default="json"
+        "--kind", choices=("json", "bytes", "mvt", "gs-json", "gs-mvt", "set-json"), default="json"
     )
     parser.add_argument("--pin", type=Path, action="append", default=[], help="file to hash")
     for name in ("server", "db"):

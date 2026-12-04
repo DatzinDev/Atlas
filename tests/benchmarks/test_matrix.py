@@ -29,6 +29,15 @@ class MatrixTest(unittest.TestCase):
         self.assertEqual(run.count("--pin"), 2)
         self.assertIn("--kind", run)
 
+    def test_label_keeps_entries_of_one_case_apart(self):
+        page = dict(case="geojson-page", url="http://x", expected="e.json")
+        plan = dict(PLAN, cases=[dict(page, label="page-points"), dict(page, label="page-lines")])
+        runs = dict(plan_runs(plan, Path("out")))
+        self.assertEqual(len(runs), 12)
+        run = runs["rust-page-lines-c1-r1"]
+        self.assertEqual(run[run.index("--case") + 1], "geojson-page")
+        self.assertEqual(run[run.index("--output") + 1], "out/rust-page-lines-c1-r1.jsonl")
+
     def test_finished_runs_are_skipped_and_partial_ones_stop(self):
         with tempfile.TemporaryDirectory() as tmp:
             plan = Path(tmp, "plan.json")
