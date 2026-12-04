@@ -9,7 +9,7 @@ Medida del 2026-12-03 23:58 al 2026-12-04 06:12 (CST). Protocolo: [benchmarks.md
   650.012.300 bytes, SHA-256 `ac993b8b3e8774982c17c03187c514d1ca845d9b254c94f5aabacaaba6d8a056`.
   Este hash es el `dataset` de los planes.
 - Licencia: ODbL 1.0, © OpenStreetMap contributors. El corpus derivado se redistribuye bajo ODbL
-  como asset de la release de evidencia, nunca bajo la licencia MIT del repositorio.
+  como asset de la release de evidencia (el `.pbf` y las respuestas esperadas), nunca bajo la licencia MIT del repositorio.
 - Carga: GDAL 3.12.0 (`ghcr.io/osgeo/gdal:alpine-normal-3.12.0`, capas `points`, `lines` y
   `multipolygons` a `osm_raw`, EPSG:4326) y después [load.sql](../../../../benchmarks/osm/load.sql), que
   reproyecta con `ST_Transform` a 3857 y crea PK, GiST y ANALYZE.
@@ -163,6 +163,15 @@ docs/rust/evidence/2026-12-osm/run.sh            # o: run.sh rust | python | geo
 ```
 
 `run.sh` reanuda las corridas terminadas y sigue aunque una corrida falle. Al final sale con 1 si
-alguna falló. `raw/` y `expected/` (13 MB) no van a Git: se publican con checksum en una release
-de evidencia. En Git quedan los planes, este informe y `benchmarks.md`. Los planes son exactamente los que se ejecutaron
+alguna falló. `raw/` y `expected/` no van a Git. Están publicados, junto con el `.pbf` del corpus y
+`SHA256SUMS`, en la release
+[evidence-231-osm-2026-12](https://github.com/DatzinDev/Atlas/releases/tag/evidence-231-osm-2026-12):
+
+```text
+62d885f1c496f81b725f6b02e7212033760234dff6f20ec267643b0547466390  osm-2026-12-expected.tar.gz
+fd448916cde7e2fccc7fa8502815c367ca07690db3c0f83f718717464a62b529  osm-2026-12-raw.tar.gz
+ac993b8b3e8774982c17c03187c514d1ca845d9b254c94f5aabacaaba6d8a056  mexico-261202.osm.pbf
+```
+
+En Git quedan los planes, este informe y `benchmarks.md`. Los planes son exactamente los que se ejecutaron
 (su SHA-256 está en los crudos), así que conservan las rutas absolutas del host.
