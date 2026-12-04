@@ -146,4 +146,11 @@ acordado, publicar diferencias y tradeoffs; no inventar un objetivo de superiori
 
 Fuentes: [GeoServer GeoJSON](https://docs.geoserver.org/main/en/user/services/wfs/outputformats/),
 [vector tiles](https://docs.geoserver.org/main/en/user/extensions/vectortiles/tutorial/),
-[PostGIS MVT](https://postgis.net/docs/ST_AsMVT.html). GeoServer no ha sido medido en esta entrega.
+[PostGIS MVT](https://postgis.net/docs/ST_AsMVT.html).
+
+## Campaña #231 (2026-12)
+
+Python, Rust y GeoServer se midieron con PERF01–PERF06 sobre OSM México. Corpus, motores fijados,
+diferencias declaradas, resultados y lectura están en
+[evidence/2026-12-osm](evidence/2026-12-osm/README.md). Ningún motor dio respuestas inválidas. Las
+corridas `failed` de Rust se deben solo a rechazos de admisión.
