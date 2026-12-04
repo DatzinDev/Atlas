@@ -272,3 +272,16 @@ class GeoServerKindsTest(unittest.TestCase):
         self.assertIsNotNone(check_case(Namespace(engine="geoserver", kind="json", **base)))
         self.assertIsNone(check_case(Namespace(engine="geoserver", kind="gs-json", **base)))
         self.assertIsNotNone(check_case(Namespace(engine="python", kind="gs-mvt", **base)))
+        self.assertIsNone(check_case(Namespace(engine="python", kind="gs-json", **base)))
+        self.assertIsNotNone(check_case(Namespace(engine="rust", kind="gs-json", **base)))
+        self.assertIsNotNone(check_case(Namespace(engine="python", kind="set-json", **base)))
+        export = dict(base, case="export", url="http://x/api/v1/datasets/d/export")
+        self.assertIsNone(check_case(Namespace(engine="rust", kind="set-json", **export)))
+
+    def test_set_json_ignores_feature_order_but_not_content(self):
+        a = '{"id":1,"geometry":{"type":"Point","coordinates":[1,2]},"properties":{}}'
+        b = '{"id":2,"geometry":{"type":"Point","coordinates":[3,4]},"properties":{}}'
+        want = normalize(f'{{"features":[{a},{b}]}}'.encode(), "set-json")
+        self.assertEqual(normalize(f'{{"features":[{b},{a}]}}'.encode(), "set-json"), want)
+        other = normalize(f'{{"features":[{b}]}}'.encode(), "set-json")
+        self.assertEqual(mismatch(want, other, "set-json"), "count")

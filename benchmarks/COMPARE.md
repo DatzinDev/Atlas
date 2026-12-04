@@ -95,8 +95,12 @@ resumen `finished` y se detiene ante un archivo incompleto, que hay que apartar 
 si alguna corrida falla.
 
 `--engine geoserver` exige `--kind gs-json` (contenido por `equivalence.geojson` y `difference`) o
-`gs-mvt` (cobertura de capas, extent e ids por `coverage`; la geometría cuantizada no invalida). El
-resumen incluye `p99_ms` solo con 1.000 o más muestras válidas; si no, `null`.
+`gs-mvt` (cobertura de capas, extent e ids por `coverage`; la geometría cuantizada no invalida).
+`--engine python` también acepta `gs-json`, porque Python serializa los flotantes por su cuenta.
+`--kind set-json` compara una exportación (`--case export`) como conjunto de features ordenado por
+id, porque ninguna exportación de Atlas promete orden. El resumen incluye `p99_ms` solo con 1.000 o
+más muestras válidas; si no, `null`. Un caso de la matriz puede llevar `label`, que reemplaza a
+`case` en el nombre de la corrida para medir el mismo caso sobre varias capas.
 
 `compare.py --duration SEGUNDOS` (hasta 7200) reemplaza `--samples`: los trabajadores repiten
 peticiones hasta el plazo y la corrida es válida si todas las muestras lo son. La matriz lo usa
@@ -121,4 +125,6 @@ PostGIS y los cgroups. Se copian a `docs/rust/evidence/` con los valores y ahí 
 (`benchmarks.matrix`, luego `benchmarks.soak`), un motor a la vez. `catalog` y `tilejson` no existen
 en GeoServer y se informan como N/A. En GeoServer `geojson-query` es un GET WFS sin `body`, y el
 `kind` de los planes es `gs-json` o `gs-mvt`, no el `json` o `mvt` que imprime
-`benchmarks.geoserver.cases`. El plan de Python queda fuera hasta fijar su SHA y sus rutas.
+`benchmarks.geoserver.cases`. Los planes de Python y la campaña sobre OSM México están en
+[docs/rust/evidence/2026-12-osm](../docs/rust/evidence/2026-12-osm/README.md). Ahí
+`benchmarks.oracle` genera las expectativas desde PostGIS y `benchmarks.python_app` sirve Python.

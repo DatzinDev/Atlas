@@ -64,8 +64,10 @@ def coverage(expected_tile, actual_tile):
         report[name] = {
             "extent": [extent_a, extent_b],
             "features": [len(ids_a), len(ids_b)],
-            "missing": sorted(ids_a - ids_b),
-            "extra": sorted(ids_b - ids_a),
-            "geometry_differs": sorted(i for i in ids_a & ids_b if shapes_a[i] != shapes_b[i]),
+            "missing": sorted(ids_a - ids_b, key=repr),
+            "extra": sorted(ids_b - ids_a, key=repr),  # ids may be None
+            "geometry_differs": sorted(
+                (i for i in ids_a & ids_b if shapes_a[i] != shapes_b[i]), key=repr
+            ),
         }
     return report
