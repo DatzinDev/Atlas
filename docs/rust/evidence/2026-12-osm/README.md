@@ -49,7 +49,14 @@ snapshots del motor (`*.snapshot.json`), revisados contra la configuración publ
 ### Diferencias declaradas
 
 - **Conteo:** Python WFS siempre hace COUNT (`numberMatched`). Rust y GeoServer
-  (`skipNumberMatched`) no lo hacen.
+  (`skipNumberMatched`) no lo hacen. En la página sin filtro es un COUNT sobre la capa completa:
+  4.756.932 filas en la de polígonos, que es el 40% de la mezcla del soak.
+- **Workers:** Python corre con uvicorn de 1 worker, un solo proceso que usa ~1 de sus 2 CPU. En el
+  soak gasta 1.537 s de CPU en 1.800 s, unos 0,85 núcleos. Rust usa 2 hilos de Tokio y GeoServer
+  los hilos de la JVM.
+- **Orden y caché:** los motores corrieron en serie, Rust, Python y GeoServer, cada uno con su
+  matriz y después su soak. PostGIS no se reinició entre motores (mismo contenedor en las 282
+  corridas), así que su caché se comparte y puede favorecer a los motores posteriores.
 - **bbox:** en Python, `bbox` compara solo la envolvente (`&&`), y en Rust y GeoServer es una
   intersección exacta. Por eso la consulta usa un `intersects` común. Python exige `"srid":4326`
   en ese nodo y Rust lo rechaza (ADR 0005); el adaptador lo añade solo en la URL de Python.
@@ -60,7 +67,8 @@ snapshots del motor (`*.snapshot.json`), revisados contra la configuración publ
   conjunto (`set-json`).
 - **No medidos:** TileJSON en Python y en GeoServer, catálogo en GeoServer, y las teselas de líneas
   y polígonos en GeoServer. En el borde, GeoServer omite 1 línea y agrega 2 polígonos que
-  `ST_AsMVT` con buffer 64 no incluye.
+  `ST_AsMVT` con buffer 64 no incluye, así que su tesela no coincide con el oráculo. Podrían medirse
+  informando esa diferencia de cobertura; esta campaña las excluye.
 - **Rechazos de Rust:** Rust rechaza con 503 `capacity_exceeded` lo que excede
   `export_operations=2` y `data_operations=8`. Esos rechazos se informan aparte de las latencias
   válidas, y una corrida con rechazos figura como `failed` en la matriz.
@@ -126,6 +134,11 @@ a c1 no llegan a 1.000 muestras válidas.
 | Python | 13.733 | 0 | 1.521 / 4.084 / 5.221 | 7,6 | 1.537 s | 2.277 s | 237 MiB |
 | GeoServer | 21.563 | 0 | 505 / 1.458 / 1.775 | 12,0 | 551 s | 237 s | 1.024 MiB (tope de la cuota) |
 
+La página de polígonos de Python incluye el COUNT sobre 4.756.932 filas, así que su latencia y su
+CPU no se comparan directamente con las de Rust y GeoServer. CPU total (servidor + PostGIS) por
+solicitud válida: Rust 21,5 ms, GeoServer 36,5 ms y Python 278 ms. De esa CPU, PostGIS pone
+18,6 ms en Rust, 11,0 en GeoServer y 166 en Python.
+
 Por caso (p50 / p95 ms): la página de polígonos queda en 451 / 850 en Rust, 2.917 / 4.729 en Python
 y 1.047 / 1.655 en GeoServer. La tesela de puntos queda en 206 / 502, 663 / 1.558 y 269 / 621.
 La consulta de polígonos queda en 311 / 661, 1.397 / 2.817 y 422 / 834.
@@ -142,9 +155,10 @@ La consulta de polígonos queda en 311 / 661, 1.397 / 2.817 y 422 / 834.
   como ventaja del lenguaje: la semántica de conteo difiere.
 - **Teselas MVT:** Rust y Python quedan cerca (p50 a menos de un 20%) porque el costo es de `ST_AsMVT` en
   PostGIS. GeoServer es más lento en la tesela de puntos, la única equivalente.
-- **Recursos:** en el soak, Rust usa unas 15 veces menos CPU de servidor que Python y la memoria más
-  baja. GeoServer agota su cuota de 1 GiB sin errores. PostGIS gasta menos CPU con GeoServer, que
-  codifica la geometría en Java, que con Rust, que la serializa con `ST_AsGeoJSON` en la base.
+- **Recursos:** la CPU del servidor sola engaña, porque Rust serializa con `ST_AsGeoJSON` en
+  PostGIS y GeoServer codifica la geometría en Java. Contando servidor y PostGIS, en el soak Rust
+  gasta 21,5 ms de CPU por solicitud válida, GeoServer 36,5 ms y Python 278 ms (con COUNT). Rust
+  tiene la memoria más baja; GeoServer agota su cuota de 1 GiB sin errores.
 - **Sin medir:** la memoria de PostGIS. El pico del cgroup (3,9 GB) es el acumulado desde el arranque
   del contenedor, incluida la carga del corpus, y no se reinicia entre motores. El límite de 2 GiB
   estuvo aplicado durante toda la campaña.
