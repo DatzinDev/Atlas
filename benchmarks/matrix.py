@@ -9,7 +9,9 @@ from benchmarks.compare import main as compare
 
 
 def argv(plan, case, concurrency, repetition, directory):
-    name = f"{plan['engine']}-{case['case']}-c{concurrency}-r{repetition}"
+    # label tells apart entries of one case, e.g. the same page over several layers.
+    label = case.get("label", case["case"])
+    name = f"{plan['engine']}-{label}-c{concurrency}-r{repetition}"
     options = {**plan.get("options", {}), **case.get("options", {})}
     out = ["--engine", plan["engine"], "--revision", plan["revision"]]
     out += ["--dataset", plan["dataset"], "--case", case["case"], "--url", case["url"]]
