@@ -435,6 +435,7 @@ fn http_fallback_public_probes_and_nosniff() {
     assert_error(&oversized, 413, "query_too_large");
 
     // hyper answers a URI over 65,534 bytes itself while parsing: no route, layer or log runs.
+    // `call`, not `send`: it stays out of `sent`, so the one-line-per-request check proves no log.
     let (status, head, body) = call(
         &address,
         &format!(
