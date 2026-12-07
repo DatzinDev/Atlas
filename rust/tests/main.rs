@@ -434,6 +434,20 @@ fn http_fallback_public_probes_and_nosniff() {
     ));
     assert_error(&oversized, 413, "query_too_large");
 
+    // hyper answers a URI over 65,534 bytes itself while parsing: no route, layer or log runs.
+    // `call`, not `send`: it stays out of `sent`, so the one-line-per-request check proves no log.
+    let (status, head, body) = call(
+        &address,
+        &format!(
+            "GET /api/v1/health?x={} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            "a".repeat(70_000)
+        ),
+    );
+    assert_eq!(status, 414, "{head}");
+    assert!(body.is_empty(), "{head}");
+    assert!(header(&head, "x-request-id:").is_none(), "{head}");
+    assert!(header(&head, "x-content-type-options:").is_none(), "{head}");
+
     // 100 health ids: distinct, well-formed and sharing the process nonce.
     let ids: HashSet<_> = (0..100)
         .map(|_| request_id(&request("GET", "/api/v1/health", "").1).to_owned())
