@@ -167,8 +167,10 @@ la respuesta automática de hyper, sin cuerpo, `x-request-id`, nosniff, CORS ni 
 más de 65.534 bytes con la cabecera completa dentro del búfer (414), línea de petición o cabecera
 mal formada (400), y cabecera que no cabe en el búfer de lectura (8 KiB + 100 × 4 KiB) o más de
 100 cabeceras (431). Una URI tan larga que desborda el búfer da 431, no 414. Otros fallos de
-conexión cierran sin respuesta ni log. Los límites son fijos en hyper; quien necesite el error
-uniforme o el log debe poner delante un proxy con límites menores.
+conexión cierran sin respuesta ni log. El límite de URI es constante en hyper y `axum::serve` no
+expone los demás; hyper no permite cambiar la respuesta. Quien necesite el error uniforme o el log
+debe poner delante un proxy con límites menores.
+
 400 invalid_request/invalid_filter; 401 invalid_token; 403 permission_denied;
 404 dataset_not_found/not_found; 405 method_not_allowed; 409 publication_conflict/schema_changed;
 412 revision_mismatch; 413 query_too_large; 500 internal_error;
@@ -186,7 +188,8 @@ Ambos, como /ready en 503 (database_unavailable), usan el error uniforme con
 Content-Type: application/json y Cache-Control: no-store. Export sin cupo de export libre
 (`export_operations`) responde 503 capacity_exceeded inmediato, antes de cabeceras. /health y /ready no autentican:
 cualquier Authorization se ignora. Toda respuesta que llega a Atlas, incluidas MVT y exportaciones en
-streaming, lleva X-Content-Type-Options: nosniff (salvo la excepción de hyper descrita arriba). No convertir resultados truncados en 200. Errores tardíos de stream
+streaming, lleva X-Content-Type-Options: nosniff (salvo la excepción de hyper descrita arriba).
+No convertir resultados truncados en 200. Errores tardíos de stream
 interrumpen el cuerpo y se registran; no pueden sustituir headers ya enviados.
 Export lee cada lote del cursor fila a fila y descuenta `export_bytes` por feature: al superarlo
 deja de leer, corta el cuerpo con query_too_large sin `]}` ni chunk final y libera el cupo; en
