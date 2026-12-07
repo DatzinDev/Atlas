@@ -371,15 +371,14 @@ impl Publications {
     /// Validates `dataset` and returns its single inspection for the catalog write.
     async fn check(&self, dataset: &Dataset) -> Result<Metadata, Error> {
         dataset.validate(&self.config.allowed_schemas)?;
-        let meta = inspect(&self.database, &self.config, dataset)
+        // An unparsable fixed filter fails before inspect scans the relation for its extent.
+        fixed(dataset, &self.config.limits)?;
+        inspect(&self.database, &self.config, dataset)
             .await
             .map_err(|e| match e {
                 Error::DatasetNotFound => Error::InvalidRequest,
                 other => other,
-            })?;
-        // inspect already prepared a parsable fixed filter; only a parse error is left to report.
-        fixed(dataset, &self.config.limits)?;
-        Ok(meta)
+            })
     }
 }
 
