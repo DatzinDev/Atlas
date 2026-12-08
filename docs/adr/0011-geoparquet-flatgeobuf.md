@@ -39,18 +39,18 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
    geometría, x la expresión de la diferencia 2 sin `ST_AsBinary`, y S y T son el SRID y el tipo
    publicados (T como en `GeometryType`, `'POINT'`), ambos con `push_bind`. Una columna sin typmod
    o una vista admite filas de otro tipo, SRID o Z/M; en ambos formatos es 400 invalid_request si
-   `count(*) FILTER (WHERE g IS NOT NULL AND (e IS NULL OR GeometryType(e) <> T OR (T =
-   'GEOMETRYCOLLECTION' AND ST_AsText(e) ~ '(CURVE|CIRCULAR|SURFACE|TIN|TRIANGLE)') OR EXISTS
-   (SELECT 1 FROM ST_DumpPoints(e) p WHERE ST_X(p.geom) IN ('NaN','Infinity','-Infinity') OR
-   ST_Y(p.geom) IN ('NaN','Infinity','-Infinity')))) > 0`; FlatGeobuf además si `count(*)
-   FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE
-   ST_IsEmpty(d.geom))) > 0`. Un error de PROJ en `ST_Transform` (XX000) es 500 internal_error
-   como en GeoJSON; ninguna otra geometría da 500. GeoParquet escribe el WKB de PostGIS tal cual.
-5. `export_bytes` se comprueba en el conteo previo y otra vez con el `Write` contador, y el tope
-   de 32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras. El conteo previo es una
-   sentencia bajo `query_seconds` que transforma toda la selección: si vence, 504 antes de cabeceras
-   donde GeoJSON, que transforma por `FETCH`, da 200 (medido: 16 M vértices en SRID 31467, > 30 s).
-   `data_operations` vuelve al cerrar el cursor, antes de escribir y enviar. Metadatos: abajo.
+   `count(*) FILTER (WHERE g IS NOT NULL AND (e IS NULL OR GeometryType(e) <> T OR CASE WHEN T =
+   'GEOMETRYCOLLECTION' AND octet_length(ST_AsBinary(e)) <= 33554432 THEN ST_AsText(e) ~
+   '(CURVE|CIRCULAR|SURFACE|TIN|TRIANGLE)' END OR EXISTS (SELECT 1 FROM ST_DumpPoints(e) p WHERE
+   ST_X(p.geom) IN ('NaN','Infinity','-Infinity') OR ST_Y(p.geom) IN ('NaN','Infinity',
+   '-Infinity')))) > 0`; FlatGeobuf además si `count(*) FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR
+   EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE ST_IsEmpty(d.geom))) > 0`. Un error de PROJ en
+   `ST_Transform` (XX000) es 500 internal_error antes de cabeceras (en GeoJSON, quizá tras un 200).
+5. `export_bytes` se comprueba en el conteo previo y otra vez con el `Write` contador, y el tope de
+   32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras, aunque haya filas del 400 de
+   la diferencia 4. El conteo previo es una sentencia bajo `query_seconds` que transforma toda la
+   selección: si vence, 504 antes de cabeceras donde GeoJSON (transforma por `FETCH`) da 200
+   (medido: 16 M vértices en SRID 31467, > 30 s). `data_operations` vuelve al cerrar el cursor.
 6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id. El fichero
    usa los nombres de origen `id_column` y `geometry_column`, que GeoJSON no expone (aceptado).
 7. FlatGeobuf no se ofrece para publicaciones `GEOMETRYCOLLECTION` (el escritor fijado corrompe
@@ -306,18 +306,18 @@ filas de otro tipo, Z, otro SRID y NaN/±Infinity (cada una 400 en ambos formato
 GeometryCollection con `CIRCULARSTRING` y otra con `TIN` (400), `POINT(1.75e7 0)` en SRID 54030 (500
 antes de cabeceras en ambos), selección vacía, SRID 4326, 3857 y otro SRID nativo.
 
-Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de escribir;
-desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a la base (`df` de un tmpfs
-dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s; ENOSPC con un tmpfs diminuto →
-503 y limpieza; `export_operations + 1` concurrentes → 503; fila de 32 MiB + 1 → 413;
-`query_seconds = 1` con un conteo previo de más de 1 s → 504 en ambos y 200 en GeoJSON; VmHWM del
-binario menos el de reposo, con una fila de 32 MiB − 4 KiB y con 1M puntos, ≤ 384 MiB (GeoParquet) y
-≤ 537 MiB (FlatGeobuf). `api_export.rs` corre el router en el proceso de prueba y
-`override_temp_dir` es de una sola vez: los casos con `temp_dir` propio lanzan el binario
-(`CARGO_BIN_EXE_atlas`, como `rust/tests/acceptance.rs`) con su configuración; los tmpfs (64 MiB y 1
-MiB, modo 0700) son volúmenes `type: tmpfs` del servicio `rust` en `compose.yaml`, añadidos por
-#236. Evidencia: PostGIS real desechable, nunca mocks; comandos, versiones de lectores y salidas en
-el PR.
+Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de escribir,
+también con una fila NaN; desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a
+la base (`df` de un tmpfs dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s;
+ENOSPC con un tmpfs diminuto → 503 y limpieza; `export_operations + 1` concurrentes → 503; fila de
+32 MiB + 1 → 413; `query_seconds = 1` con 1 M puntos en SRID 32630 (conteo previo ≈ 4 s; cada
+`FETCH` de GeoJSON < 1 s) → 504 en ambos y 200 en GeoJSON; VmHWM del binario menos el de reposo, con
+una fila de 32 MiB − 4 KiB y con esos puntos, ≤ 384 MiB (GeoParquet) y ≤ 537 MiB (FlatGeobuf).
+`api_export.rs` corre el router en el proceso de prueba y `override_temp_dir` es de una sola vez:
+los casos con `temp_dir` propio lanzan el binario (`CARGO_BIN_EXE_atlas`, como
+`rust/tests/acceptance.rs`) con su configuración; los tmpfs (64 MiB y 1 MiB, modo 0700) son
+volúmenes `type: tmpfs` del servicio `rust` en `compose.yaml`, añadidos por #236. Evidencia: PostGIS
+real desechable, nunca mocks; comandos, versiones de lectores y salidas en el PR.
 
 ## Alternativas
 
