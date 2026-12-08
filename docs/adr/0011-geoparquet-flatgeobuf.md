@@ -7,9 +7,8 @@ Fecha: 2026-11-25. Seguimiento: [#234](https://github.com/DatzinDev/Atlas/issues
 
 ## Contexto
 
-La exportación GeoJSON (R11) es texto, pesada y sin índice. ADR 0008 aplaza GeoParquet y
-FlatGeobuf y exige un ADR por formato; ni la stdlib ni `rust/Cargo.lock` escriben Parquet ni
-FlatBuffers/R-tree. Este ADR decide y especifica (SDD) ambos formatos; no los implementa.
+GeoJSON (R11) es texto, pesado y sin índice. ADR 0008 exige un ADR por formato y ni la stdlib ni
+`rust/Cargo.lock` escriben Parquet ni FlatBuffers/R-tree; este ADR especifica (SDD) ambos formatos.
 
 ## Decisión
 
@@ -35,19 +34,23 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
    (publicaciones X+MultiX); GeoJSON no aplica `ST_Multi`. Rust no hace aritmética de
    coordenadas ni escribe a mano bytes WKB, Parquet o FlatBuffers: lo hacen las librerías.
 3. Las propiedades se seleccionan como columnas tipadas (tabla de tipos), no como JSON.
-4. Una columna sin typmod o una vista admite filas de otro tipo, SRID o Z/M, y `ST_Transform`
-   puede dar ±Infinity. En ambos formatos el conteo previo (tras la admisión), con `g` la columna
-   de geometría, `e` la expresión de la diferencia 2 antes de `ST_AsBinary` y T, S el tipo y el
-   SRID publicados (`push_bind`), da 400 invalid_request si `count(*) FILTER (WHERE g IS NOT
-   NULL AND CASE WHEN ST_SRID(g) <> S OR ST_Zmflag(g) <> 0 THEN true ELSE GeometryType(e) <> T
-   OR EXISTS (SELECT 1 FROM ST_DumpPoints(e) p WHERE ST_X(p.geom) IN ('NaN','Infinity',
-   '-Infinity') OR ST_Y(p.geom) IN ('NaN','Infinity','-Infinity')) END) > 0`. FlatGeobuf añade
-   el 400 si `count(*) FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR EXISTS (SELECT 1 FROM
-   ST_Dump(g) d WHERE ST_IsEmpty(d.geom))) > 0`. Con ambos, ninguna geometría acaba en 500.
-   GeoParquet escribe el WKB de PostGIS sin cambios, también nulo, vacío o con hojas vacías.
+4. El conteo previo (tras la admisión) lee de una subconsulta `OFFSET 0` que calcula una vez por
+   fila `e` = `CASE WHEN ST_SRID(g) = S AND ST_Zmflag(g) = 0 THEN x END`: `g` es la columna de
+   geometría, x la expresión de la diferencia 2 sin `ST_AsBinary`, y S y T son el SRID y el tipo
+   publicados (T como en `GeometryType`, `'POINT'`), ambos con `push_bind`. Una columna sin typmod
+   o una vista admite filas de otro tipo, SRID o Z/M; en ambos formatos es 400 invalid_request si
+   `count(*) FILTER (WHERE g IS NOT NULL AND (e IS NULL OR GeometryType(e) <> T OR (T =
+   'GEOMETRYCOLLECTION' AND ST_AsText(e) ~ '(CURVE|CIRCULAR|SURFACE|TIN|TRIANGLE)') OR EXISTS
+   (SELECT 1 FROM ST_DumpPoints(e) p WHERE ST_X(p.geom) IN ('NaN','Infinity','-Infinity') OR
+   ST_Y(p.geom) IN ('NaN','Infinity','-Infinity')))) > 0`; FlatGeobuf además si `count(*)
+   FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE
+   ST_IsEmpty(d.geom))) > 0`. Un error de PROJ en `ST_Transform` (XX000) es 500 internal_error
+   como en GeoJSON; ninguna otra geometría da 500. GeoParquet escribe el WKB de PostGIS tal cual.
 5. `export_bytes` se comprueba en el conteo previo y otra vez con el `Write` contador, y el tope
-   de 32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras. `data_operations`
-   se devuelve al cerrar el cursor, antes de escribir y enviar. Metadatos: los fijados abajo.
+   de 32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras. El conteo previo es una
+   sentencia bajo `query_seconds` que transforma toda la selección: si vence, 504 antes de cabeceras
+   donde GeoJSON, que transforma por `FETCH`, da 200 (medido: 16 M vértices en SRID 31467, > 30 s).
+   `data_operations` vuelve al cerrar el cursor, antes de escribir y enviar. Metadatos: abajo.
 6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id. El fichero
    usa los nombres de origen `id_column` y `geometry_column`, que GeoJSON no expone (aceptado).
 7. FlatGeobuf no se ofrece para publicaciones `GEOMETRYCOLLECTION` (el escritor fijado corrompe
@@ -188,8 +191,8 @@ el arranque falla con el mismo evento. Atlas crea su fichero con `tempfile::temp
 nombre aleatorio de reserva se crea 0600 y se desenlaza al instante (`unix.rs:23,29-44`). La
 protección es el directorio 0700 del usuario del servicio; ningún nombre deriva del cliente.
 
-Presupuesto por fila, calculado en SQL y cota superior de la feature FlatGeobuf
-(`feature_writer.rs:161-237,403-472`) y de la fila en el cable: 128 + `coalesce(octet_length(wkb), 0)` +
+Presupuesto por fila (SQL; cota de la feature FlatGeobuf, `feature_writer.rs:161-237,403-472`, y
+de la fila en el cable): 128 + `coalesce(octet_length(ST_AsBinary(e)), 0)` +
 64 × `(SELECT count(*) FROM ST_Dump(g))` (tabla, vtable, vectores y relleno por parte) +
 Σ propiedades: nula 4; int2…float8 y bool 12 (2 de índice + ≤ 8, o 4 + 8 en el cable);
 text/varchar/bpchar 6 + `octet_length(c)` y numeric 6 + `octet_length(c::text)`; date y
@@ -228,9 +231,8 @@ feature (40 B de `NodeItem`, 16 de offset, 40 de copia, ~43 del árbol, 20 de or
 4B + 8R + 160 B × `export_features` = 537 MiB. `geo` va con `append_key_value_metadata`
 (`mod.rs:482`) antes de `close()` (`mod.rs:520`). Los escritores corren en `spawn_blocking`.
 
-Tiempo: `stream_seconds` (300 s) cubre construcción y envío; `statement_timeout` no cambia.
-Vencido durante la construcción: 504 query_timeout antes de cabeceras. Vencido durante el
-envío: cuerpo cortado y `export_failed` con query_timeout.
+Tiempo: `stream_seconds` (300 s) cubre construcción y envío; `query_seconds` no cambia. Vencido
+en construcción: 504 query_timeout antes de cabeceras; en envío: cuerpo cortado y `export_failed`.
 
 ### Cancelación y limpieza
 
@@ -300,13 +302,15 @@ text vacíos, 50 timestamptz y un MultiPolygon de 1.000 partes; los bytes de fea
 propiedad e id, los siete tipos de geometría, promoción X+MultiX, geometría nula, vacía y con hojas
 vacías (FlatGeobuf 400), filas GeometryCollection (anidadas, con Polygon, Multi* y miembros vacíos)
 para GeoParquet, una publicación GeometryCollection para el 400 de FlatGeobuf, una sin typmod con
-filas de otro tipo, Z, otro SRID y NaN/±Infinity (cada una 400 en ambos formatos), selección vacía,
-SRID 4326, 3857 y otro SRID nativo.
+filas de otro tipo, Z, otro SRID y NaN/±Infinity (cada una 400 en ambos formatos), una
+GeometryCollection con `CIRCULARSTRING` y otra con `TIN` (400), `POINT(1.75e7 0)` en SRID 54030 (500
+antes de cabeceras en ambos), selección vacía, SRID 4326, 3857 y otro SRID nativo.
 
 Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de escribir;
 desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a la base (`df` de un tmpfs
 dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s; ENOSPC con un tmpfs diminuto →
-503 y limpieza; `export_operations + 1` concurrentes → 503; fila de 32 MiB + 1 → 413; VmHWM del
+503 y limpieza; `export_operations + 1` concurrentes → 503; fila de 32 MiB + 1 → 413;
+`query_seconds = 1` con un conteo previo de más de 1 s → 504 en ambos y 200 en GeoJSON; VmHWM del
 binario menos el de reposo, con una fila de 32 MiB − 4 KiB y con 1M puntos, ≤ 384 MiB (GeoParquet) y
 ≤ 537 MiB (FlatGeobuf). `api_export.rs` corre el router en el proceso de prueba y
 `override_temp_dir` es de una sola vez: los casos con `temp_dir` propio lanzan el binario
@@ -323,12 +327,8 @@ el PR.
 - Streaming sin temporal: FlatGeobuf necesita el índice antes de las features y Parquet el pie
   al final; un error tardío dejaría un 200 parcial (R15).
 - CRS nativo: rompe EPSG:4326 (R09) y obliga a PROJJSON por SRID.
-- `zstd`: mejor compresión, pero compila C (`zstd-sys`).
 
 ## Consecuencias
 
-Atlas necesita hasta 1 GiB de disco en `temp_dir` por defecto y, por exportación, hasta 384 MiB
-(GeoParquet) o 537 MiB (FlatGeobuf) de memoria, sin diccionario ni estadísticas Parquet; una fila de
-más de 32 MiB es 413. GeometryCollection no ofrece FlatGeobuf. Sin `temp_dir` válido no arranca tras
-#235. La respuesta llega al terminar el fichero, más tarde que en GeoJSON. Hasta aprobar este ADR,
-#235 y #236 no añaden dependencias.
+Los costes son las diferencias 1–7 y las cotas de disco, memoria y tiempo de arriba; sin `temp_dir`
+válido Atlas no arranca tras #235. Hasta aprobar este ADR, #235 y #236 no añaden dependencias.
