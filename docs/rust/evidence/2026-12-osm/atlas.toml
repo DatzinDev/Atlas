@@ -1,0 +1,9 @@
+# #231 campaign: Rust over atlas_bench_osm (ATLAS_DATABASE_URL from the environment).
+# Default limits (pool_max 10, limit 1000/10000, extent 4096, buffer 64); [auth] only to publish.
+listen = "127.0.0.1:8080"
+allowed_schemas = ["osm"]
+
+[auth]
+public_key_file = "rust/tests/fixtures/jwt-test-public.pem"
+issuer = "atlas-test"
+audience = "atlas"
