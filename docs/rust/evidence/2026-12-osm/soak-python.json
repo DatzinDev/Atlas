@@ -1,0 +1,34 @@
+{
+ "engine": "python",
+ "revision": "a8f3f26f3ddb8a99dbf6fc76a4545fe281ad1b6f",
+ "dataset": "ac993b8b3e8774982c17c03187c514d1ca845d9b254c94f5aabacaaba6d8a056",
+ "concurrency": 16,
+ "duration": 1800,
+ "seed": 231,
+ "warmup": 10,
+ "server_cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/atlas-bench-python.scope",
+ "db_cgroup": "/sys/fs/cgroup/system.slice/docker-6b34cf52474e3fded4489c768b392c36888e2a4b20671ff31bbe138fa7341db2.scope",
+ "mix": [
+  {
+   "case": "mvt-tile",
+   "url": "http://127.0.0.1:8082/atlas/tiles/points/14/3680/7290.mvt",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/tile-points.mvt",
+   "kind": "mvt",
+   "weight": 40
+  },
+  {
+   "case": "geojson-page",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=polygons&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/page-polygons.json",
+   "kind": "gs-json",
+   "weight": 40
+  },
+  {
+   "case": "geojson-query",
+   "url": "http://127.0.0.1:8082/atlas/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=polygons&outputFormat=application%2Fgeo%2Bjson&srsName=EPSG%3A4326&count=1000&sortBy=id&ATLAS_FILTER=%7B%22op%22%3A%22and%22%2C%22args%22%3A%5B%7B%22op%22%3A%22intersects%22%2C%22geometry%22%3A%7B%22type%22%3A%22Polygon%22%2C%22coordinates%22%3A%5B%5B%5B-99.15%2C19.42%5D%2C%5B-99.12%2C19.42%5D%2C%5B-99.12%2C19.44%5D%2C%5B-99.15%2C19.44%5D%2C%5B-99.15%2C19.42%5D%5D%5D%7D%2C%22srid%22%3A4326%7D%2C%7B%22op%22%3A%22eq%22%2C%22field%22%3A%22kind%22%2C%22value%22%3A%22building%22%7D%5D%7D&propertyName=name%2Ckind%2Cgeom",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/python/query-polygons.json",
+   "kind": "gs-json",
+   "weight": 20
+  }
+ ]
+}

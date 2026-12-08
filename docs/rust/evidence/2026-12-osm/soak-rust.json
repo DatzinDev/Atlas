@@ -1,0 +1,35 @@
+{
+ "engine": "rust",
+ "revision": "a8f3f26f3ddb8a99dbf6fc76a4545fe281ad1b6f",
+ "dataset": "ac993b8b3e8774982c17c03187c514d1ca845d9b254c94f5aabacaaba6d8a056",
+ "concurrency": 16,
+ "duration": 1800,
+ "seed": 231,
+ "warmup": 10,
+ "server_cgroup": "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice/atlas-bench-rust.scope",
+ "db_cgroup": "/sys/fs/cgroup/system.slice/docker-6b34cf52474e3fded4489c768b392c36888e2a4b20671ff31bbe138fa7341db2.scope",
+ "mix": [
+  {
+   "case": "mvt-tile",
+   "url": "http://127.0.0.1:8080/api/v1/datasets/points/tiles/14/3680/7290.mvt",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/rust/tile-points.mvt",
+   "kind": "mvt",
+   "weight": 40
+  },
+  {
+   "case": "geojson-page",
+   "url": "http://127.0.0.1:8080/api/v1/datasets/polygons/items",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/rust/page-polygons.json",
+   "kind": "json",
+   "weight": 40
+  },
+  {
+   "case": "geojson-query",
+   "url": "http://127.0.0.1:8080/api/v1/datasets/polygons/query",
+   "expected": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/expected/rust/query-polygons.json",
+   "kind": "json",
+   "body": "/home/zamax/Documents/Repos/datzin/atlas/docs/rust/evidence/2026-12-osm/queries/query-polygons.json",
+   "weight": 20
+  }
+ ]
+}
