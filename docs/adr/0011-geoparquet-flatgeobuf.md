@@ -7,10 +7,9 @@ Fecha: 2026-11-25. Seguimiento: [#234](https://github.com/DatzinDev/Atlas/issues
 
 ## Contexto
 
-La exportación GeoJSON (R11) es texto, pesada y sin índice. ADR 0008 deja GeoParquet y
-FlatGeobuf para después y exige un ADR por formato. La stdlib no escribe Parquet (Thrift,
-páginas, compresión) ni FlatBuffers/R-tree, y ningún crate de `rust/Cargo.lock` lo hace.
-Este ADR es la decisión y la especificación (SDD) de ambos formatos; no los implementa.
+La exportación GeoJSON (R11) es texto, pesada y sin índice. ADR 0008 aplaza GeoParquet y
+FlatGeobuf y exige un ADR por formato; ni la stdlib ni `rust/Cargo.lock` escriben Parquet ni
+FlatBuffers/R-tree. Este ADR decide y especifica (SDD) ambos formatos; no los implementa.
 
 ## Decisión
 
@@ -36,17 +35,26 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
    (publicaciones X+MultiX); GeoJSON no aplica `ST_Multi`. Rust no hace aritmética de
    coordenadas ni escribe a mano bytes WKB, Parquet o FlatBuffers: lo hacen las librerías.
 3. Las propiedades se seleccionan como columnas tipadas (tabla de tipos), no como JSON.
-4. `format=flatgeobuf` es 400 invalid_request si en el conteo previo `count(*) FILTER (WHERE g
-   IS NULL OR ST_IsEmpty(g) OR EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE ST_IsEmpty(d.geom)))`,
-   con `g` la columna de geometría, es mayor que 0: ninguna geometría acaba en 500. GeoParquet
-   escribe el WKB de PostGIS sin cambios, también nulo, vacío o con hojas vacías.
-5. `export_bytes` y el tope de 32 MiB por fila se deciden en el conteo previo (413 antes de
-   leer features, nunca a mitad de cuerpo); el cupo `data_operations` se devuelve al cerrar el
-   cursor, antes de escribir y enviar. El fichero lleva los metadatos fijados abajo.
-6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id.
+4. Una columna sin typmod o una vista admite filas de otro tipo, SRID o Z/M, y `ST_Transform`
+   puede dar ±Infinity. En ambos formatos el conteo previo (tras la admisión), con `g` la columna
+   de geometría, `e` la expresión de la diferencia 2 antes de `ST_AsBinary` y T, S el tipo y el
+   SRID publicados (`push_bind`), da 400 invalid_request si `count(*) FILTER (WHERE g IS NOT
+   NULL AND CASE WHEN ST_SRID(g) <> S OR ST_Zmflag(g) <> 0 THEN true ELSE GeometryType(e) <> T
+   OR EXISTS (SELECT 1 FROM ST_DumpPoints(e) p WHERE ST_X(p.geom) IN ('NaN','Infinity',
+   '-Infinity') OR ST_Y(p.geom) IN ('NaN','Infinity','-Infinity')) END) > 0`. FlatGeobuf añade
+   el 400 si `count(*) FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR EXISTS (SELECT 1 FROM
+   ST_Dump(g) d WHERE ST_IsEmpty(d.geom))) > 0`. Con ambos, ninguna geometría acaba en 500.
+   GeoParquet escribe el WKB de PostGIS sin cambios, también nulo, vacío o con hojas vacías.
+5. `export_bytes` se comprueba en el conteo previo y otra vez con el `Write` contador, y el tope
+   de 32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras. `data_operations`
+   se devuelve al cerrar el cursor, antes de escribir y enviar. Metadatos: los fijados abajo.
+6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id. El fichero
+   usa los nombres de origen `id_column` y `geometry_column`, que GeoJSON no expone (aceptado).
 7. FlatGeobuf no se ofrece para publicaciones `GEOMETRYCOLLECTION` (el escritor fijado corrompe
    las que tienen un Polygon o un Multi*; GDAL 3.12.0): `Dataset.formats` omite `flatgeobuf` y
-   `format=flatgeobuf` es 400 invalid_request tras resolver dataset y política, antes de toda I/O.
+   `format=flatgeobuf` es 400 invalid_request tras validar query string, `filter`, `bbox` y
+   `properties` y resolver dataset y política (ganan sus errores y 404/403/401), antes de pedir
+   cupo (gana a 503) y de abrir transacción.
 
 ### Crates
 
@@ -58,20 +66,17 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
 | `geozero` | `=0.15.1`, `default-features = false`, `["with-wkb"]` | MIT OR Apache-2.0, georust/geozero (org georust); 2025-12-11 | `geozero::wkb::Wkb` alimenta `FgbWriter::add_feature_geom` |
 | `tempfile` | `=3.27.0`, `default-features = false`, `["getrandom"]` | MIT OR Apache-2.0, Stebalien/tempfile; 2026-03-11 | Ya lo trae `flatgeobuf`; directo para `override_temp_dir` |
 
-Compresión: Snappy (`snap`, Rust puro), por columna. Quedan fuera `zstd`/`zstd-sys` (C),
-`brotli`, `lz4`, `flate2`, `async`, `object_store`, `cli`, `geospatial` (`parquet-geospatial`)
-y `variant_experimental`. Tokio gana la feature `fs` para leer el fichero terminado; el
-cuerpo se compone con `futures-util` (ADR 0009): sin `tokio-util`. GeoParquet 1.1 es una
-columna BYTE_ARRAY con WKB más la clave `geo` de metadatos del fichero; no se escribe el
-tipo lógico GEOMETRY nativo de Parquet: GeoParquet 1.1 no lo exige y los lectores 1.1
-anteriores a ese tipo no lo leen. `flatgeobuf` arrastra `flatbuffers =24.12.23`, `geo-traits`,
-`fallible-streaming-iterator` y `tempfile`; `arrow-ipc` trae `flatbuffers` 25.12.19.
+Compresión Snappy (`snap`, Rust puro) por columna; fuera `zstd`/`zstd-sys` (C), `brotli`, `lz4`,
+`flate2`, `async`, `object_store`, `cli`, `geospatial` y `variant_experimental`. Tokio gana `fs`
+para leer el fichero; el cuerpo usa `futures-util` (ADR 0009), sin `tokio-util`. GeoParquet 1.1 es
+una columna BYTE_ARRAY WKB más la clave `geo`, sin el tipo lógico GEOMETRY de Parquet (1.1 no lo
+exige y los lectores 1.1 anteriores no lo leen). `flatgeobuf` trae `flatbuffers =24.12.23`,
+`geo-traits`, `fallible-streaming-iterator` y `tempfile`; `arrow-ipc`, `flatbuffers` 25.12.19.
 
-Crates nuevos en `rust/Cargo.lock` (51, en 2026-11-25), ninguno con compilación C/C++
-(`cc`, `cmake`, `*-sys` nativos); `android_system_properties`, `core-foundation-sys`,
-`iana-time-zone-haiku` y `windows-*` no se compilan en Linux. Todas las licencias son
-compatibles con MIT. El lock gana además `approx` 0.5.1, opcional de `geo-types`, que no
-aparece en el árbol `normal,build`:
+Crates nuevos en `rust/Cargo.lock` (51, en 2026-11-25), sin compilación C/C++ (`cc`, `cmake`,
+`*-sys` nativos); `android_system_properties`, `core-foundation-sys`, `iana-time-zone-haiku` y
+`windows-*` no se compilan en Linux. Licencias compatibles con MIT. El lock gana además `approx`
+0.5.1, opcional de `geo-types`, fuera del árbol `normal,build`:
 
 ```text
 ahash 0.8.13 (MIT OR Apache-2.0); android_system_properties 0.1.6 (MIT OR Apache-2.0);
@@ -114,15 +119,14 @@ COMPOSE_PROJECT_NAME=atlas docker compose --profile rust run --rm --no-deps \
 
 ### Tipos, columnas y CRS
 
-Columnas en este orden: `id_column` (no nula; en FlatGeobuf `nullable = false`,
-`unique = true`), la columna de geometría con el nombre de `geometry_column`, y las
-propiedades pedidas (o todas) en el orden de publicación. Los nombres son columnas de una
-misma relación y por tanto distintos; la geometría nunca es propiedad (lo garantiza el
-catálogo). La nulabilidad sale de la introspección (`NOT attnotnull`); la geometría GeoParquet es
-siempre opcional. Texto en UTF-8. Una selección vacía produce un fichero válido: Parquet con
-esquema y cero filas; FlatGeobuf con cabecera, `features_count = 0`, `index_node_size = 0`
-(`write_index: false`) y sin índice: con 16, la librería omite el árbol (`file_writer.rs:273`)
-y GDAL 3.12.0 y npm `flatgeobuf@4.6.1` rechazan el fichero.
+Columnas en este orden: `id_column` (no nula; en FlatGeobuf `nullable = false`, `unique = true`), la
+columna de geometría con el nombre de `geometry_column`, y las propiedades pedidas (o todas) en el
+orden de publicación. Los nombres son columnas de una misma relación y por tanto distintos; la
+geometría nunca es propiedad (lo garantiza el catálogo). La nulabilidad sale de la introspección
+(`NOT attnotnull`); la geometría GeoParquet es siempre opcional. Texto en UTF-8. Una selección vacía
+produce un fichero válido: Parquet con esquema y cero filas; FlatGeobuf con cabecera,
+`features_count = 0`, `index_node_size = 0` (`write_index: false`) y sin índice: con 16, la librería
+omite el árbol (`file_writer.rs:273`) y GDAL 3.12.0 y npm `flatgeobuf@4.6.1` rechazan el fichero.
 
 | PostgreSQL | Parquet físico / lógico (Arrow) | FlatGeobuf `ColumnType` | Valores especiales |
 |---|---|---|---|
@@ -230,11 +234,10 @@ envío: cuerpo cortado y `export_failed` con query_timeout.
 
 ### Cancelación y limpieza
 
-El handler lleva transacción, cursor y cupo `data_operations`: al agotarse el cursor lo
-cierra, hace rollback y devuelve conexión y cupo, antes de `FgbWriter::write`/
-`ArrowWriter::close` y del envío. El cupo `export_operations` y el temporal los posee la
-tarea bloqueante y, tras cerrar el escritor, el cuerpo. La tarea comprueba el canal en cada
-lote; `write` y `close` no se interrumpen.
+El handler lleva transacción, cursor y cupo `data_operations`: al agotarse el cursor lo cierra, hace
+rollback y devuelve conexión y cupo, antes de `FgbWriter::write`/ `ArrowWriter::close` y del envío.
+El cupo `export_operations` y el temporal los posee la tarea bloqueante y, tras cerrar el escritor,
+el cuerpo. La tarea comprueba el canal en cada lote; `write` y `close` no se interrumpen.
 
 | Caso | Qué se detiene | Cupos y temporal |
 |---|---|---|
@@ -261,10 +264,9 @@ no cambia (lo prueba `rust/tests/openapi.rs`). Diff previsto:
 +  formats: {type: array, items: {type: string, enum: [geojson, mvt, geoparquet, flatgeobuf]}}
 ```
 
-`application/vnd.apache.parquet` está registrado en IANA; FlatGeobuf no tiene tipo
-registrado, así que se usa `application/octet-stream` y la extensión `.fgb`. En api.md, el
-corte con 413 a mitad de cuerpo (líneas 202-205) queda solo para GeoJSON: los formatos nuevos
-deciden `export_bytes` antes de cabeceras y aplican `ST_Multi`.
+`application/vnd.apache.parquet` está registrado en IANA; FlatGeobuf no, así que usa
+`application/octet-stream` y `.fgb`. El 413 a mitad de cuerpo de api.md (líneas 202-205) queda
+para GeoJSON: los formatos nuevos dan 413 antes de cabeceras y aplican `ST_Multi`.
 
 ### Pruebas de interoperabilidad (para #235 y #236)
 
@@ -280,55 +282,53 @@ para GeoParquet; `flatgeobuf@4.6.1` (npm, con `package-lock.json` versionado por
 `node:22.21.1-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b15fdd69754fcd09536a3ae2c`
 para FlatGeobuf.
 
-Oráculo: `ogr2ogr` reimporta cada fichero en un esquema temporal de la base de pruebas
-desechable y SQL compara con la selección de origen: número de filas, conjunto de ids,
-igualdad por tipo (numeric exacto como texto, extremos int8, NaN/±Infinity, nulos, relleno
-bpchar con `octet_length` y `to_json(c)#>>'{}'`, nunca `=` entre bpchar y text), geometría
-con `ST_OrderingEquals` contra `ST_GeomFromWKB(ST_AsBinary(e))`, `e` la expresión exportada
-(diferencia 2; `GC(POINT EMPTY)` sale como GC vacía), y CRS informado. OGR guarda DateTime en ms: los µs se comparan exactos con `pyarrow` (enteros int64 contra los µs desde 1970
-calculados en SQL) y con el texto ISO crudo del lector npm contra `to_json(c)#>>'{}'`. Los
-lectores no GDAL comprueban además filas, ids, claves de metadatos (`pyarrow`: solo `geo`) y
-cabecera. FlatGeobuf con features: el lector npm exige `header.indexNodeSize == 16` y que la
-primera feature empiece en 12 + cabecera + tamaño de `PackedRTree(features_count, 16)`, y su
-consulta `rect` y `ogrinfo -spat` devuelven las mismas filas que el bbox en PostGIS; el de cero
-features tiene `indexNodeSize == 0` y abre en ambos lectores con 0 filas. GeoParquet: `pyarrow`
-compara bytes WKB con `ST_AsBinary(e)`. Esquema ancho (#236): 200 text vacíos, 50 timestamptz y
-un MultiPolygon de 1.000 partes; los bytes de features del fichero (iguales a los del temporal
-de la librería) ≤ `sum(presupuesto)` de SQL. Fixture: todos los tipos de propiedad e id, los
-siete tipos de geometría, promoción X+MultiX, geometría nula, vacía y con hojas vacías
-(FlatGeobuf 400), filas GeometryCollection (anidadas, con Polygon, Multi* y miembros vacíos)
-para GeoParquet y una publicación GeometryCollection para el 400 de FlatGeobuf, selección
-vacía, SRID 4326, 3857 y otro SRID nativo.
+Oráculo: `ogr2ogr` reimporta cada fichero en un esquema temporal de la base de pruebas desechable y
+SQL compara con la selección de origen: número de filas, conjunto de ids, igualdad por tipo (numeric
+exacto como texto, extremos int8, NaN/±Infinity, nulos, relleno bpchar con `octet_length` y
+`to_json(c)#>>'{}'`, nunca `=` entre bpchar y text), geometría con `ST_OrderingEquals` contra
+`ST_GeomFromWKB(ST_AsBinary(e), 4326)`, `e` la expresión exportada (diferencia 2; `GC(POINT EMPTY)`
+sale como GC vacía), y CRS informado. OGR guarda DateTime en ms: los µs se comparan exactos con
+`pyarrow` (int64 contra µs desde 1970 de SQL) y con el texto ISO crudo del lector npm contra
+`to_json(c)#>>'{}'`. Los lectores no GDAL comprueban además filas, ids, claves de metadatos
+(`pyarrow`: solo `geo`) y cabecera. FlatGeobuf con features: el lector npm exige
+`header.indexNodeSize == 16` y que la primera feature empiece en 12 + cabecera + tamaño de
+`PackedRTree(features_count, 16)`, y su consulta `rect` y `ogrinfo -spat` devuelven las mismas filas
+que el bbox en PostGIS; el de cero features tiene `indexNodeSize == 0` y abre en ambos lectores con
+0 filas. GeoParquet: `pyarrow` compara bytes WKB con `ST_AsBinary(e)`. Esquema ancho (#236): 200
+text vacíos, 50 timestamptz y un MultiPolygon de 1.000 partes; los bytes de features del fichero
+(iguales a los del temporal de la librería) ≤ `sum(presupuesto)` de SQL. Fixture: todos los tipos de
+propiedad e id, los siete tipos de geometría, promoción X+MultiX, geometría nula, vacía y con hojas
+vacías (FlatGeobuf 400), filas GeometryCollection (anidadas, con Polygon, Multi* y miembros vacíos)
+para GeoParquet, una publicación GeometryCollection para el 400 de FlatGeobuf, una sin typmod con
+filas de otro tipo, Z, otro SRID y NaN/±Infinity (cada una 400 en ambos formatos), selección vacía,
+SRID 4326, 3857 y otro SRID nativo.
 
-Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de
-escribir; desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a la base
-(`df` de un tmpfs dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s;
-ENOSPC con un tmpfs diminuto → 503 y limpieza; `export_operations + 1` concurrentes → 503;
-fila de 32 MiB + 1 → 413; VmHWM del binario menos el de reposo, con una fila de 32 MiB − 4 KiB
-y con 1M puntos, ≤ 384 MiB (GeoParquet) y ≤ 537 MiB (FlatGeobuf).
-`api_export.rs` corre el router en el proceso de prueba y `override_temp_dir` es de una sola
-vez: los casos con `temp_dir` propio lanzan el binario (`CARGO_BIN_EXE_atlas`, como
-`rust/tests/acceptance.rs`) con su configuración; los tmpfs (64 MiB y 1 MiB, modo 0700) son
-volúmenes `type: tmpfs` del servicio `rust` en `compose.yaml`, añadidos por #236.
-Evidencia: PostGIS real desechable, nunca mocks; comandos, versiones de lectores y salidas
-en el PR.
+Recursos y cancelación: sobre `export_bytes` → 413; sobre `export_features` → 413 antes de escribir;
+desconexión en construcción → cupo libre y uso de `temp_dir` de vuelta a la base (`df` de un tmpfs
+dedicado y sin descriptores abiertos en `/proc/<pid>/fd`) en ≤ 10 s; ENOSPC con un tmpfs diminuto →
+503 y limpieza; `export_operations + 1` concurrentes → 503; fila de 32 MiB + 1 → 413; VmHWM del
+binario menos el de reposo, con una fila de 32 MiB − 4 KiB y con 1M puntos, ≤ 384 MiB (GeoParquet) y
+≤ 537 MiB (FlatGeobuf). `api_export.rs` corre el router en el proceso de prueba y
+`override_temp_dir` es de una sola vez: los casos con `temp_dir` propio lanzan el binario
+(`CARGO_BIN_EXE_atlas`, como `rust/tests/acceptance.rs`) con su configuración; los tmpfs (64 MiB y 1
+MiB, modo 0700) son volúmenes `type: tmpfs` del servicio `rust` en `compose.yaml`, añadidos por
+#236. Evidencia: PostGIS real desechable, nunca mocks; comandos, versiones de lectores y salidas en
+el PR.
 
 ## Alternativas
 
-- `geoparquet`/`geoarrow` (geoarrow-rs): anteriores a 1.0 y con más árbol; aquí basta escribir
-  WKB y un JSON de metadatos.
-- GDAL (bindings): runtime C/C++ y build nativo; contradice ADR 0008.
-- DuckDB: motor C++ embebido para escribir un fichero; duplica PostGIS.
-- Codificar Parquet o FlatBuffers a mano: reimplementa formatos binarios; descartado por ADR 0008.
-- Streaming sin temporal: FlatGeobuf necesita el índice antes de las features y Parquet el
-  pie al final; un error tardío dejaría un 200 parcial (R15).
-- CRS nativo: rompe la regla EPSG:4326 de R09 y obliga a PROJJSON por SRID.
+- `geoparquet`/`geoarrow` (geoarrow-rs): anteriores a 1.0 y más árbol; basta WKB y un JSON.
+- GDAL (bindings) o DuckDB: runtime C/C++ y build nativo (ADR 0008); DuckDB duplica PostGIS.
+- Codificar Parquet o FlatBuffers a mano: reimplementa formatos binarios (ADR 0008).
+- Streaming sin temporal: FlatGeobuf necesita el índice antes de las features y Parquet el pie
+  al final; un error tardío dejaría un 200 parcial (R15).
+- CRS nativo: rompe EPSG:4326 (R09) y obliga a PROJJSON por SRID.
 - `zstd`: mejor compresión, pero compila C (`zstd-sys`).
 
 ## Consecuencias
 
-Atlas necesita disco: hasta 1 GiB en `temp_dir` con los valores por defecto; en el peor caso
-cada exportación usa hasta 384 MiB (GeoParquet) o 537 MiB (FlatGeobuf) de memoria, sin
-diccionario ni estadísticas Parquet, y una fila de más de 32 MiB es 413. Las publicaciones GeometryCollection no ofrecen FlatGeobuf. Un despliegue sin `temp_dir` válido no arranca tras #235. Los clientes reciben la
-respuesta solo al terminar el fichero, así que el primer byte llega más tarde que en
-GeoJSON. Hasta la aprobación de este ADR, #235 y #236 no añaden dependencias.
+Atlas necesita hasta 1 GiB de disco en `temp_dir` por defecto y, por exportación, hasta 384 MiB
+(GeoParquet) o 537 MiB (FlatGeobuf) de memoria, sin diccionario ni estadísticas Parquet; una fila de
+más de 32 MiB es 413. GeometryCollection no ofrece FlatGeobuf. Sin `temp_dir` válido no arranca tras
+#235. La respuesta llega al terminar el fichero, más tarde que en GeoJSON. Hasta aprobar este ADR,
+#235 y #236 no añaden dependencias.
