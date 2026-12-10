@@ -94,8 +94,11 @@ El detalle y el listado público (y metadata admin) incluyen extent [minx,miny,m
 EPSG:4326 o null si no hay filas con geometría. Se calcula en POST/PATCH en la misma inspección:
 sin filter fijo, si queda alguna geometría no nula, tablas y vistas materializadas usan
 ST_EstimatedExtent (si no hay estadísticas, ST_Extent) y vistas, ST_Extent; las estadísticas de
-una tabla vaciada no cuentan. Con filter fijo es ST_Extent exacto de las filas que deja ver, para
-no revelar la extensión de las ocultas: recorre la relación aplicando el filtro.
+una tabla vaciada no cuentan. El estimado sale de las estadísticas de la relación: tras borrar o
+mover muchas filas sigue siendo la caja anterior hasta que corra ANALYZE (autovacuum o el dueño de
+los datos); Atlas no lo ejecuta. Para un extent ajustado, correr ANALYZE antes del PATCH. Con
+filter fijo es ST_Extent exacto de las filas que deja ver, para no revelar la extensión de las
+ocultas: recorre la relación aplicando el filtro.
 Se reproyecta con ST_Transform en PostGIS y se acota a [-180,-90,180,90], sujeto a
 statement_timeout (exceso 504 query_timeout). Es una foto del momento de publicar: no sigue los
 cambios de datos y se refresca con PATCH. Un extent guardado no finito, invertido o fuera de rango
