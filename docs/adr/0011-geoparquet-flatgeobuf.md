@@ -66,8 +66,8 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
 6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id. El fichero
    usa los nombres de origen `id_column` y `geometry_column`, que GeoJSON no expone (aceptado).
 7. FlatGeobuf no se ofrece para publicaciones `GEOMETRYCOLLECTION` (el escritor fijado corrompe
-   las que tienen un Polygon o un Multi*; GDAL 3.12.0; sin issue upstream al 2026-12-10, se quita
-   cuando una versión fijada nueva pase el oráculo GC de #236): `Dataset.formats` omite
+   las que tienen un Polygon o un Multi*; GDAL 3.12.0; también 7.1.0, [flatgeobuf#557](https://github.com/flatgeobuf/flatgeobuf/issues/557);
+   se quita cuando una versión fijada nueva pase el oráculo GC de #236): `Dataset.formats` omite
    `flatgeobuf` y `format=flatgeobuf` es 400 invalid_request tras validar query string,
    `filter`, `bbox` y `properties` y resolver dataset y política (ganan sus errores y
    404/403/401), antes de pedir cupo (gana a 503) y de abrir transacción.
