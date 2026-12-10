@@ -34,30 +34,43 @@ No hay usuarios, autenticación ni códigos de error nuevos. Las únicas diferen
    (publicaciones X+MultiX); GeoJSON no aplica `ST_Multi`. Rust no hace aritmética de
    coordenadas ni escribe a mano bytes WKB, Parquet o FlatBuffers: lo hacen las librerías.
 3. Las propiedades se seleccionan como columnas tipadas (tabla de tipos), no como JSON.
-4. El conteo previo (tras la admisión) lee de una subconsulta `OFFSET 0` que calcula una vez por
-   fila `e` = `CASE WHEN ST_SRID(g) = S AND ST_Zmflag(g) = 0 THEN x END`: `g` es la columna de
-   geometría, x la expresión de la diferencia 2 sin `ST_AsBinary`, y S y T son el SRID y el tipo
-   publicados (T como en `GeometryType`, `'POINT'`), ambos con `push_bind`. Una columna sin typmod
-   o una vista admite filas de otro tipo, SRID o Z/M; en ambos formatos es 400 invalid_request si
-   `count(*) FILTER (WHERE g IS NOT NULL AND (e IS NULL OR GeometryType(e) <> T OR CASE WHEN T =
-   'GEOMETRYCOLLECTION' AND octet_length(ST_AsBinary(e)) <= 33554432 THEN ST_AsText(e) ~
-   '(CURVE|CIRCULAR|SURFACE|TIN|TRIANGLE)' END OR EXISTS (SELECT 1 FROM ST_DumpPoints(e) p WHERE
-   ST_X(p.geom) IN ('NaN','Infinity','-Infinity') OR ST_Y(p.geom) IN ('NaN','Infinity',
-   '-Infinity')))) > 0`; FlatGeobuf además si `count(*) FILTER (WHERE g IS NULL OR ST_IsEmpty(g) OR
-   EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE ST_IsEmpty(d.geom))) > 0`. Un error de PROJ en
-   `ST_Transform` (XX000) es 500 internal_error antes de cabeceras (en GeoJSON, quizá tras un 200).
+4. El conteo previo (tras la admisión) rechaza filas no conformes: una columna sin typmod o una
+   vista admite filas de otro tipo, SRID o Z/M. `invalid` es 400 invalid_request en ambos
+   formatos; `fgb_empty`, solo en FlatGeobuf. Un error de PROJ en `ST_Transform` (XX000) es 500
+   internal_error antes de cabeceras (en GeoJSON, quizá tras un 200).
+
+   ```sql
+   -- g: columna de geometría. x: expresión de la diferencia 2 sin ST_AsBinary.
+   -- S: SRID publicado. T: tipo publicado como en GeometryType ('POINT'). S y T con push_bind.
+   -- e: geometría exportada, calculada una vez por fila en la subconsulta OFFSET 0.
+   SELECT count(*) FILTER (WHERE g IS NOT NULL AND (e IS NULL OR GeometryType(e) <> T
+            OR CASE WHEN T = 'GEOMETRYCOLLECTION' AND octet_length(ST_AsBinary(e)) <= 33554432
+                    THEN ST_AsText(e) ~ '(CURVE|CIRCULAR|SURFACE|TIN|TRIANGLE)' END
+            OR EXISTS (SELECT 1 FROM ST_DumpPoints(e) p
+                       WHERE ST_X(p.geom) IN ('NaN','Infinity','-Infinity')
+                          OR ST_Y(p.geom) IN ('NaN','Infinity','-Infinity')))) > 0 AS invalid,
+          count(*) FILTER (WHERE g IS NULL OR ST_IsEmpty(g)
+            OR EXISTS (SELECT 1 FROM ST_Dump(g) d WHERE ST_IsEmpty(d.geom))) > 0 AS fgb_empty
+   FROM (SELECT g, CASE WHEN ST_SRID(g) = S AND ST_Zmflag(g) = 0 THEN x END AS e
+         FROM selección OFFSET 0) s;
+   ```
+
 5. `export_bytes` se comprueba en el conteo previo y otra vez con el `Write` contador, y el tope de
    32 MiB por fila en el conteo previo: siempre 413 antes de cabeceras, aunque haya filas del 400 de
    la diferencia 4. El conteo previo es una sentencia bajo `query_seconds` que transforma toda la
    selección: si vence, 504 antes de cabeceras donde GeoJSON (transforma por `FETCH`) da 200
-   (medido: 16 M vértices en SRID 31467, > 30 s). `data_operations` vuelve al cerrar el cursor.
+   (medido: 16 M vértices en SRID 31467, > 30 s). En una exportación normal (OSM México de #231,
+   1 M filas en SRID 3857, PostGIS 3.4.3) el conteo previo tarda 8,0 s en polígonos (8,2 M
+   vértices) y 3,7 s en puntos; sin `invalid` ni `fgb_empty`, 3,9 s y 1,9 s; ese recorrido en
+   GeoJSON, 2,5 s y 0,5 s. `data_operations` vuelve al cerrar el cursor.
 6. Si `id_column` también es propiedad publicada, se escribe una sola vez, como id. El fichero
    usa los nombres de origen `id_column` y `geometry_column`, que GeoJSON no expone (aceptado).
 7. FlatGeobuf no se ofrece para publicaciones `GEOMETRYCOLLECTION` (el escritor fijado corrompe
-   las que tienen un Polygon o un Multi*; GDAL 3.12.0): `Dataset.formats` omite `flatgeobuf` y
-   `format=flatgeobuf` es 400 invalid_request tras validar query string, `filter`, `bbox` y
-   `properties` y resolver dataset y política (ganan sus errores y 404/403/401), antes de pedir
-   cupo (gana a 503) y de abrir transacción.
+   las que tienen un Polygon o un Multi*; GDAL 3.12.0; sin issue upstream al 2026-12-10, se quita
+   cuando una versión fijada nueva pase el oráculo GC de #236): `Dataset.formats` omite
+   `flatgeobuf` y `format=flatgeobuf` es 400 invalid_request tras validar query string,
+   `filter`, `bbox` y `properties` y resolver dataset y política (ganan sus errores y
+   404/403/401), antes de pedir cupo (gana a 503) y de abrir transacción.
 
 ### Crates
 
@@ -228,7 +241,8 @@ xy + properties ≤ 3R; `FlatBufferBuilder` ≤ 3R (duplica, `flatbuffers builde
 `to_vec()` ≤ R (`feature_writer.rs:234`); copia de `write` ≤ R (`file_writer.rs:302-306`); xy,
 properties y builder conservan capacidad (`feature_writer.rs:53,224,235`); índice ≤ 160 B ×
 feature (40 B de `NodeItem`, 16 de offset, 40 de copia, ~43 del árbol, 20 de ordenación). Total ≤
-4B + 8R + 160 B × `export_features` = 537 MiB. `geo` va con `append_key_value_metadata`
+4B + 8R + 160 B × `export_features` = 537 MiB. Límite de memoria recomendado del contenedor: RSS
+en reposo + `export_operations` × 537 MiB (1,05 GiB con los valores por defecto). `geo` va con `append_key_value_metadata`
 (`mod.rs:482`) antes de `close()` (`mod.rs:520`). Los escritores corren en `spawn_blocking`.
 
 Tiempo: `stream_seconds` (300 s) cubre construcción y envío; `query_seconds` no cambia. Vencido
@@ -262,6 +276,7 @@ no cambia (lo prueba `rust/tests/openapi.rs`). Diff previsto:
 +  # 200 también: application/vnd.apache.parquet (binary) y application/octet-stream (binary, FlatGeobuf)
 +  # Cabeceras: Content-Length, Cache-Control: no-store, X-Content-Type-Options: nosniff,
 +  # Content-Disposition: attachment; filename="<id>.parquet" | "<id>.fgb"
++  # <id> cumple ^[a-z0-9_-]+$ (openapi.yaml): sin comillas ni bytes fuera de ASCII
 -  formats: {type: array, items: {type: string, enum: [geojson, mvt]}}
 +  formats: {type: array, items: {type: string, enum: [geojson, mvt, geoparquet, flatgeobuf]}}
 ```
@@ -319,6 +334,9 @@ los casos con `temp_dir` propio lanzan el binario (`CARGO_BIN_EXE_atlas`, como
 volúmenes `type: tmpfs` del servicio `rust` en `compose.yaml`, añadidos por #236. Evidencia: PostGIS
 real desechable, nunca mocks; comandos, versiones de lectores y salidas en el PR.
 
+Evidencia de este ADR (97 filas del predicado, oráculo 16/16, corrupción GC y costo del conteo
+previo): release [`evidence-234-adr0011`](https://github.com/DatzinDev/Atlas/releases/tag/evidence-234-adr0011).
+
 ## Alternativas
 
 - `geoparquet`/`geoarrow` (geoarrow-rs): anteriores a 1.0 y más árbol; basta WKB y un JSON.
@@ -327,6 +345,8 @@ real desechable, nunca mocks; comandos, versiones de lectores y salidas en el PR
 - Streaming sin temporal: FlatGeobuf necesita el índice antes de las features y Parquet el pie
   al final; un error tardío dejaría un 200 parcial (R15).
 - CRS nativo: rompe EPSG:4326 (R09) y obliga a PROJJSON por SRID.
+- Omitir en FlatGeobuf las filas con geometría nula o vacía en vez del 400: el fichero tendría
+  menos filas que la selección sin aviso, un éxito parcial oculto (R15).
 
 ## Consecuencias
 
