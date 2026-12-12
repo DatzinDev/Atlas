@@ -58,8 +58,9 @@ import logo from '../assets/logo.svg';
 			<label class="row"><input type="checkbox" id="lyr-agua" /> Water bodies <small>52,031 polygons</small></label>
 			<label class="row"><input type="checkbox" id="lyr-vias" /> Highways and roads <small>13,902 lines</small></label>
 			<label class="field">Businesses in sector
-				<select id="sector"><option value="">All sectors (zoom 12+)</option></select>
+				<select id="sector"><option value="">All sectors</option></select>
 			</label>
+			<p class="hint" id="denue-status">Turn on Businesses to stream all 403,409 points from one GeoJSON export.</p>
 			<p class="hint">Stored in EPSG:6368 (UTM 13N); Amatl reprojects in PostGIS for every tile and query.</p>
 			<button class="btn ghost" id="go-gdl" type="button">Go to Guadalajara</button>
 		</details>
@@ -74,7 +75,7 @@ import logo from '../assets/logo.svg';
 	</aside>
 
 	<script>
-		import { Map as MLMap, Popup, setWorkerUrl, type MapGeoJSONFeature } from 'maplibre-gl';
+		import { Map as MLMap, Popup, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature } from 'maplibre-gl';
 		import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 		import 'maplibre-gl/dist/maplibre-gl.css';
 		setWorkerUrl(workerUrl);
@@ -150,36 +151,31 @@ import logo from '../assets/logo.svg';
 			['Servicios de alojamiento temporal y de preparación de alimentos y bebidas', '#e08a1e'], ['Industrias manufactureras', '#3b5ba5'],
 			['Servicios de salud y de asistencia social', '#2a8c6a'], ['Comercio al por mayor', '#8e3b8f'], ['Servicios educativos', '#c9a227'],
 		];
-		let denueTiles = '';
 		async function addJalisco(firstLabel?: string) {
 			const [denue, agua, carr, cam] = await Promise.all(['denue', 'cuerpos_agua', 'carreteras', 'caminos'].map((d) => fetch(`${API}/${d}/tilejson.json`).then((r) => r.json())));
-			denueTiles = denue.tiles[0];
 			const src = (id: string, tj: any) => map.addSource(id, { type: 'vector', tiles: tj.tiles, minzoom: tj.minzoom, maxzoom: tj.maxzoom });
 			src('agua', agua); src('carr', carr); src('cam', cam);
-			map.addSource('denue', { type: 'vector', tiles: [`${denueTiles}?properties=sector_economico`], maxzoom: denue.maxzoom });
+			map.addSource('denue', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
 			const hidden = { visibility: 'none' as const };
 			map.addLayer({ id: 'agua', type: 'fill', source: 'agua', 'source-layer': 'cuerpos_agua', layout: hidden, paint: { 'fill-color': '#4a90c2', 'fill-opacity': 0.8 } }, firstLabel);
 			map.addLayer({ id: 'cam', type: 'line', source: 'cam', 'source-layer': 'caminos', layout: hidden, paint: { 'line-color': '#8a7f74', 'line-width': 0.6 } }, firstLabel);
 			map.addLayer({ id: 'carr', type: 'line', source: 'carr', 'source-layer': 'carreteras', layout: hidden, paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 2.5] } }, firstLabel);
-			map.addLayer({ id: 'denue', type: 'circle', source: 'denue', 'source-layer': 'denue', minzoom: 12, layout: hidden, paint: {
-				'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 1, 12, 2, 16, 5],
-				'circle-color': ['match', ['get', 'sector_economico'], ...SECTORS.flat(), '#9c938a'],
+			map.addLayer({ id: 'denue', type: 'circle', source: 'denue', layout: hidden, paint: {
+				'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 9, 1.2, 12, 2, 16, 5],
+				'circle-color': ['match', ['get', 's'], ...SECTORS.flatMap(([, color], i) => [i, color]), '#9c938a'],
 				'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0, 15, 0.8] } });
 			const sel = $<HTMLSelectElement>('sector');
-			sel.append(...SECTORS.map(([name, color]) => Object.assign(new Option(name.length > 42 ? name.slice(0, 40) + '…' : name, name), { style: `color:${color}` })));
+			sel.append(...SECTORS.map(([name, color], i) => Object.assign(new Option(name.length > 42 ? name.slice(0, 40) + '…' : name, String(i)), { style: `color:${color}` })));
+			// The whole layer is in the browser: a sector is a client-side filter, no new request.
 			sel.addEventListener('change', () => {
-				const f = sel.value ? `&filter=${encodeURIComponent(JSON.stringify({ op: 'eq', field: 'sector_economico', value: sel.value }))}` : '';
-				const tiles = `${denueTiles}?properties=sector_economico${f}`;
-				(map.getSource('denue') as any).setTiles([tiles]);
-				// ponytail: one sector fits Amatl's per-tile candidate limit from z7; all 403k points only from z12
-				map.setLayerZoomRange('denue', sel.value ? 7 : 12, 24);
+				map.setFilter('denue', sel.value ? ['==', ['get', 's'], +sel.value] : null);
 				if (!(document.getElementById('lyr-denue') as HTMLInputElement).checked) $('lyr-denue').click();
-				record('GET', tiles, sel.value ? 'tiles filtered by sector on the server' : 'all businesses, from zoom 12');
 			});
 			const toggle = (id: string, layers: string[], tj: any, name: string) => $(id).addEventListener('change', (e) => {
 				const on = (e.target as HTMLInputElement).checked;
 				for (const l of layers) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
-				if (on) record('GET', tj.tiles[0], `${name}, EPSG:6368 reprojected in PostGIS`);
+				if (on && id === 'lyr-denue') streamDenue();
+				else if (on) record('GET', tj.tiles[0], `${name}, EPSG:6368 reprojected in PostGIS`);
 			});
 			toggle('lyr-denue', ['denue'], denue, 'DENUE tiles');
 			toggle('lyr-agua', ['agua'], agua, 'water bodies tiles');
@@ -190,7 +186,7 @@ import logo from '../assets/logo.svg';
 			});
 			// Shareable views: ?layers=denue,agua,vias&sector=... plus the #zoom/lat/lng hash.
 			const qs = new URLSearchParams(location.search);
-			if (qs.get('sector')) { sel.value = qs.get('sector')!; sel.dispatchEvent(new Event('change')); }
+			if (qs.get('sector')) { sel.value = String(SECTORS.findIndex(([n]) => n === qs.get('sector'))); sel.dispatchEvent(new Event('change')); }
 			for (const l of qs.get('layers')?.split(',') ?? []) { const box = document.getElementById(`lyr-${l}`) as HTMLInputElement | null; if (box && !box.checked) box.click(); }
 			map.on('mouseenter', 'denue', () => (map.getCanvas().style.cursor = 'pointer'));
 			map.on('mouseleave', 'denue', () => (map.getCanvas().style.cursor = ''));
@@ -207,6 +203,46 @@ import logo from '../assets/logo.svg';
 				}
 				new Popup({ maxWidth: '280px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
 			});
+		}
+
+		// Streams the export and adds points in batches as they arrive: no zoom limit, no tile budget.
+		let streaming = false;
+		async function streamDenue() {
+			if (streaming) return;
+			streaming = true;
+			const status = $('denue-status');
+			const url = `${API}/denue/export?format=geojson&properties=sector_economico`;
+			record('GET', url, 'streamed GeoJSON export, drawn while it arrives');
+			const res = await fetch(url);
+			if (!res.ok || !res.body) { status.textContent = `The export failed (${res.status}). Try again in a moment.`; streaming = false; return; }
+			// ponytail: a regex over Amatl's fixed export layout; a real client would use a streaming JSON parser
+			const re = /"id" : (\d+), "geometry" : \{"type":"Point","coordinates":\[(-?[\d.]+),(-?[\d.]+)\]\}, "properties" : \{"sector_economico":(null|"(?:[^"\\]|\\.)*")\}/g;
+			const sectors = new Map(SECTORS.map(([name], i) => [name, i]));
+			const src = map.getSource('denue') as GeoJSONSource;
+			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+			const t0 = performance.now();
+			let buf = '', n = 0, last = t0, batch: GeoJSON.Feature<GeoJSON.Point>[] = [];
+			const flush = () => {
+				if (batch.length) src.updateData({ add: batch });
+				batch = [];
+				status.textContent = `${n.toLocaleString('en')} businesses streamed in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+			};
+			for (;;) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				buf += value;
+				let end = 0;
+				re.lastIndex = 0;
+				for (let m = re.exec(buf); m; m = re.exec(buf)) {
+					const name = m[4] === 'null' ? '' : JSON.parse(m[4]);
+					batch.push({ type: 'Feature', id: +m[1], geometry: { type: 'Point', coordinates: [+m[2], +m[3]] }, properties: { s: sectors.get(name) ?? -1 } });
+					n++;
+					end = re.lastIndex;
+				}
+				buf = buf.slice(end);
+				if (performance.now() - last > 500) { flush(); last = performance.now(); }
+			}
+			flush();
 		}
 
 		let states: { id: number; nombre: string; bounds: [number, number, number, number] }[] = [];
