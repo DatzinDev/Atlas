@@ -12,8 +12,12 @@ const { dataset = 'municipios' } = Astro.props;
 </figure>
 
 <script>
-	import { Map as MLMap } from 'maplibre-gl';
+	import { Map as MLMap, setWorkerUrl } from 'maplibre-gl';
+	import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 	import 'maplibre-gl/dist/maplibre-gl.css';
+
+	// ponytail: the ESM build needs its worker URL from the bundler
+	setWorkerUrl(workerUrl);
 
 	for (const fig of document.querySelectorAll<HTMLElement>('figure.live')) {
 		const ds = fig.dataset.dataset!;
@@ -31,21 +35,21 @@ const { dataset = 'municipios' } = Astro.props;
 		map.on('load', () => {
 			map.addSource('d', { type: 'vector', url: `${api}/tilejson.json` });
 			map.addLayer({ id: 'fill', type: 'fill', source: 'd', 'source-layer': ds, paint: {
-				'fill-color': ['interpolate', ['linear'], ['coalesce', ['get', 'poblacion'], 0], 0, '#ee7f70', 100000, '#d9483b', 1000000, '#7a1712'],
+				// ponytail: four tonal bands by state number, the logo palette
+				'fill-color': ['match', ['%', ['coalesce', ['get', 'cve_ent'], 0], 4], 0, '#7a1712', 1, '#b3261e', 2, '#d9483b', '#ee7f70'],
 				'fill-opacity': 0.9 } });
 			map.addLayer({ id: 'line', type: 'line', source: 'd', 'source-layer': ds, paint: { 'line-color': '#fbf7f1', 'line-width': 0.4 } });
 		});
 		map.on('error', () => { status.textContent = 'The demo server is not reachable right now.'; });
 		map.on('idle', () => { status.textContent = 'Vector tiles served live by Amatl. Click a municipality.'; });
 		map.on('click', 'fill', async (e) => {
-			const id = e.features?.[0]?.id;
-			if (id == null) return;
-			const url = `${api}/items?filter=${encodeURIComponent(JSON.stringify({ op: 'eq', field: 'clave', value: e.features![0].properties.clave }))}&properties=nombre,poblacion`;
+			if (!e.features?.[0]) return;
+			const url = `${api}/items?filter=${encodeURIComponent(JSON.stringify({ op: 'eq', field: 'clave', value: e.features![0].properties.clave }))}&properties=nombre,estado,area_km2`;
 			req.textContent = `GET ${url.replace(location.origin, '')}`;
 			const res = await fetch(url);
 			const fc = await res.json();
 			const p = fc.features?.[0]?.properties ?? {};
-			status.textContent = `${p.nombre ?? '?'}: ${Number(p.poblacion ?? 0).toLocaleString('en')} people`;
+			status.textContent = `${p.nombre ?? '?'}, ${p.estado ?? '?'}: ${Number(p.area_km2 ?? 0).toLocaleString('en')} km²`;
 		});
 	}
 </script>
