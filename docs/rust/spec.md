@@ -29,7 +29,7 @@ Rust coordina la API, políticas y recursos; PostGIS almacena, filtra, reproyect
 | R14 Privacidad | Nueva publicación privada y denegada por defecto; acceso anónimo solo explícito; token inválido devuelve 401 incluso en dataset público. |
 | R15 Recursos | Límites de parser, pool, consultas activas, tiempo, filas y bytes; saturación 503, presupuestos 413; nunca éxito parcial oculto. |
 | R16 Operación | Binario/contenedor, health/readiness, logs estructurados sin secretos; shutdown drena trabajo y cierra conexiones. |
-| R17 Compatibilidad | Python y consumidores existentes no cambian por publicar Rust; migración explícita y retorno probado antes de retirar versiones. |
+| R17 Compatibilidad | La librería Python se retiró del repositorio (ADR 0012); `atlas-geo` 0.1.0 en PyPI y el tag v0.1.0 siguen disponibles. Los consumidores migran de forma explícita y con retorno probado (#233). |
 
 ## Consulta y tipos
 

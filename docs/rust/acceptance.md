@@ -27,7 +27,7 @@ función citada no existe.
 | R14 privado por defecto | `domain::closed_models_and_private_defaults`, `auth_http::real_http_authenticates_before_handlers` |
 | R15 presupuestos/cancelación | `admission::cancelled_callers_keep_slots_until_workers_finish`, `admission::stalled_exports_cannot_starve_items_and_tiles`, `postgis_connection::timeout_saturation_rollback_cancel_and_close` |
 | R16 operación/shutdown | `main::http_startup_and_shutdown`, `main::shutdown_deadline_aborts_stalled_work`, `main::configuration_errors_do_not_echo_input`; prueba de contenedor descrita en `rust/README.md` |
-| R17 convivencia Python | Excepción explícita: sin test Rust; evidencia en el job Python de CI, que no cambia `src/atlas` ni consumidores |
+| R17 compatibilidad | Excepción explícita: sin test Rust; Python retirado (ADR 0012), v0.1.0 sigue publicada; migración de consumidores en #233 |
 
 `acceptance` ejecuta el binario `atlas migrate/serve`, publica una tabla pública y una
 vista privada mediante administración HTTP, reinicia el proceso y comprueba detalle,

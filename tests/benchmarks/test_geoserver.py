@@ -6,8 +6,9 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
 import pytest
-from benchmarks.geoserver import cases, equivalence, setup
 from psycopg.conninfo import conninfo_to_dict
+
+from benchmarks.geoserver import cases, equivalence, setup
 
 ARGS = Namespace(
     db_host="postgis", db_port=5432, database="atlas_bench_x", schema="run_x", db_user="atlas"
@@ -232,11 +233,11 @@ SELECT ST_AsMVT(q, 'eq', 4096, 'geom', 'id') AS tile FROM (
 
 @pytest.mark.skipif(not GEOSERVER, reason="ATLAS_GEOSERVER_URL is not set")
 async def test_geoserver_bodies_match_postgis_oracles(bench_db, database_url):
-    async with bench_db.connection() as conn:
-        await conn.execute(FIXTURE)
-        name = (await (await conn.execute("SELECT current_database() AS name")).fetchone())["name"]
-        rows = await (await conn.execute(PAGE)).fetchall()
-        oracle_tile = (await (await conn.execute(TILE)).fetchone())["tile"]
+    conn = bench_db
+    await conn.execute(FIXTURE)
+    name = (await (await conn.execute("SELECT current_database() AS name")).fetchone())["name"]
+    rows = await (await conn.execute(PAGE)).fetchall()
+    oracle_tile = (await (await conn.execute(TILE)).fetchone())["tile"]
     info = conninfo_to_dict(database_url)
     rest = setup.Rest(GEOSERVER, "admin", os.environ["GEOSERVER_ADMIN_PASSWORD"])
     args = Namespace(

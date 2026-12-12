@@ -127,4 +127,5 @@ en GeoServer y se informan como N/A. En GeoServer `geojson-query` es un GET WFS 
 `kind` de los planes es `gs-json` o `gs-mvt`, no el `json` o `mvt` que imprime
 `benchmarks.geoserver.cases`. Los planes de Python y la campaña sobre OSM México están en
 [docs/rust/evidence/2026-12-osm](../docs/rust/evidence/2026-12-osm/README.md). Ahí
-`benchmarks.oracle` genera las expectativas desde PostGIS y `benchmarks.python_app` sirve Python.
+`benchmarks.oracle` genera las expectativas desde PostGIS; el servidor Python de esa campaña está en
+la revisión fijada en su informe, porque la librería Python se retiró (ADR 0012).
