@@ -1,0 +1,252 @@
+---
+// Full-screen demo: every interaction is a plain Amatl API call, listed in the request log.
+import '@fontsource/outfit/600.css';
+import logo from '../assets/logo.svg';
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Live demo · Amatl</title>
+	<meta name="description" content="Mexico's states and municipalities served live by Amatl: vector tiles, filters, GeoJSON queries and downloads." />
+	<meta property="og:title" content="Amatl live demo" />
+	<meta property="og:description" content="Mexico's states and municipalities served live by Amatl: vector tiles, filters, GeoJSON queries and downloads." />
+	<meta property="og:url" content="https://amatl.datzin.com.mx/demo/" />
+	<meta property="og:site_name" content="Amatl" />
+	<meta property="og:image" content="https://amatl.datzin.com.mx/og.png" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+	<div id="map" role="region" aria-label="Map of Mexico served by Amatl"></div>
+
+	<aside class="panel left">
+		<a class="brand" href="/"><img src={logo.src} alt="" width="28" height="28" /> amatl <span>live demo</span></a>
+
+		<details open>
+			<summary>Layers</summary>
+			<label class="row"><input type="checkbox" id="lyr-mun" checked /> Municipalities <small>2,469 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-est" checked /> States <small>32, a PostGIS view</small></label>
+			<label class="row"><input type="checkbox" id="lyr-base" checked /> Basemap <small>OpenFreeMap</small></label>
+		</details>
+
+		<details open>
+			<summary>Style</summary>
+			<label class="field">Color municipalities by
+				<select id="color">
+					<option value="state">State</option>
+					<option value="area">Area (km²)</option>
+				</select>
+			</label>
+			<div class="legend" id="legend"></div>
+		</details>
+
+		<details open>
+			<summary>Filter <small>applied on the server</small></summary>
+			<label class="field">State
+				<select id="state"><option value="">All of Mexico</option></select>
+			</label>
+			<label class="field">Minimum area: <output id="area-out">any</output>
+				<input type="range" id="area" min="0" max="5" step="1" value="0" />
+			</label>
+			<a class="btn" id="download" download>Download GeoJSON</a>
+		</details>
+	</aside>
+
+	<aside class="panel right">
+		<details open>
+			<summary>Requests to Amatl</summary>
+			<p class="hint">Each change on the map is one call to the public API. Open any of them.</p>
+			<ol id="log"></ol>
+		</details>
+	</aside>
+
+	<div id="info" class="panel info" hidden></div>
+
+	<script>
+		import { Map as MLMap, Popup, setWorkerUrl, type MapGeoJSONFeature } from 'maplibre-gl';
+		import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+		import 'maplibre-gl/dist/maplibre-gl.css';
+		setWorkerUrl(workerUrl);
+
+		const API = `${location.origin}/api/v1/datasets`;
+		const TONES = ['#7a1712', '#b3261e', '#d9483b', '#ee7f70'];
+		const AREAS = [0, 100, 500, 1000, 2500, 5000];
+		const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+		const log = $('log');
+
+		function record(method: string, url: string, note: string) {
+			const li = document.createElement('li');
+			const a = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', textContent: `${method} ${decodeURIComponent(url.replace(location.origin, ''))}` });
+			li.append(a, Object.assign(document.createElement('small'), { textContent: note }));
+			log.prepend(li);
+			while (log.children.length > 8) log.lastElementChild!.remove();
+		}
+
+		async function get(url: string, note: string) {
+			record('GET', url, note);
+			const res = await fetch(url);
+			if (!res.ok) throw new Error(`${res.status} ${url}`);
+			return res.json();
+		}
+
+		const map = new MLMap({
+			container: 'map',
+			style: 'https://tiles.openfreemap.org/styles/positron',
+			bounds: [[-118.5, 14.3], [-86.7, 32.8]],
+			fitBoundsOptions: { padding: { left: 320, right: 340, top: 20, bottom: 20 } },
+			attributionControl: { compact: true, customAttribution: 'Data: INEGI 2020 via CONABIO' },
+		});
+		let baseLayers: string[] = [];
+		let munTiles = '';
+
+		map.once('style.load', async () => {
+			baseLayers = map.getStyle().layers.map((l) => l.id);
+			const firstLabel = baseLayers.find((id) => map.getLayer(id)?.type === 'symbol');
+			const [mun, est] = await Promise.all([
+				get(`${API}/municipios/tilejson.json`, 'TileJSON for MapLibre'),
+				get(`${API}/estados/tilejson.json`, 'TileJSON for MapLibre'),
+			]);
+			munTiles = mun.tiles[0];
+			map.addSource('mun', { type: 'vector', tiles: [munTiles], minzoom: mun.minzoom, maxzoom: mun.maxzoom });
+			map.addSource('est', { type: 'vector', tiles: est.tiles, minzoom: est.minzoom, maxzoom: est.maxzoom });
+			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios', paint: { 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72] } }, firstLabel);
+			map.addLayer({ id: 'mun-line', type: 'line', source: 'mun', 'source-layer': 'municipios', paint: { 'line-color': '#fbf7f1', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.2, 9, 1] } }, firstLabel);
+			map.addLayer({ id: 'est-line', type: 'line', source: 'est', 'source-layer': 'estados', paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 9, 2] } });
+			map.addLayer({ id: 'est-label', type: 'symbol', source: 'est', 'source-layer': 'estados', minzoom: 4.5, layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Bold'], 'text-size': 12 }, paint: { 'text-color': '#161412', 'text-halo-color': '#fbf7f1', 'text-halo-width': 1.5 } });
+			paint();
+			record('GET', munTiles, 'vector tiles, one request per tile');
+			fillStates();
+			wire();
+		});
+
+		// Choropleth by state (categorical, logo tones) or by area (four classes).
+		function paint() {
+			const byArea = $<HTMLSelectElement>('color').value === 'area';
+			map.setPaintProperty('mun-fill', 'fill-color', byArea
+				? ['step', ['get', 'area_km2'], TONES[3], 250, TONES[2], 1000, TONES[1], 5000, TONES[0]]
+				: ['match', ['%', ['get', 'cve_ent'], 4], 0, TONES[0], 1, TONES[1], 2, TONES[2], TONES[3]]);
+			$('legend').innerHTML = byArea
+				? ['< 250', '250–1,000', '1,000–5,000', '> 5,000 km²'].map((t, i) => `<span><i style="background:${TONES[3 - i]}"></i>${t}</span>`).join('')
+				: '<span>Neighbouring states use different tones of the logo palette.</span>';
+		}
+
+		let states: { id: number; nombre: string; bounds: [number, number, number, number] }[] = [];
+		async function fillStates() {
+			const fc = await get(`${API}/estados/items?properties=nombre&sort=nombre:asc&limit=32`, 'GeoJSON page, sorted on the server');
+			states = fc.features.map((f: any) => {
+				const xs: number[] = [], ys: number[] = [];
+				for (const poly of f.geometry.coordinates) for (const [x, y] of poly[0]) { xs.push(x); ys.push(y); }
+				return { id: f.id, nombre: f.properties.nombre, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+			});
+			$('state').append(...states.map((s) => new Option(s.nombre, String(s.id))));
+		}
+
+		function currentFilter() {
+			const args: object[] = [];
+			const state = $<HTMLSelectElement>('state').value;
+			const area = AREAS[+$<HTMLInputElement>('area').value];
+			if (state) args.push({ op: 'eq', field: 'cve_ent', value: +state });
+			if (area) args.push({ op: 'gte', field: 'area_km2', value: area });
+			return args.length === 0 ? null : args.length === 1 ? args[0] : { op: 'and', args };
+		}
+
+		// The filter goes to the server: tiles, the download and clicks all use the same JSON.
+		function applyFilter() {
+			const f = currentFilter();
+			const q = f ? `?filter=${encodeURIComponent(JSON.stringify(f))}` : '';
+			const tiles = munTiles + q;
+			(map.getSource('mun') as any).setTiles([tiles]);
+			record('GET', tiles, f ? 'filtered vector tiles' : 'vector tiles');
+			const dl = `${API}/municipios/export?format=geojson${f ? '&' + q.slice(1) : ''}`;
+			$<HTMLAnchorElement>('download').href = dl;
+			const s = states.find((s) => String(s.id) === $<HTMLSelectElement>('state').value);
+			if (s) map.fitBounds(s.bounds, { padding: { left: 320, right: 340, top: 40, bottom: 40 }, maxZoom: 9 });
+		}
+
+		function wire() {
+			$<HTMLAnchorElement>('download').href = `${API}/municipios/export?format=geojson`;
+			$('download').addEventListener('click', (e) => record('GET', (e.currentTarget as HTMLAnchorElement).href, 'streamed GeoJSON download'));
+			$('color').addEventListener('change', paint);
+			$('state').addEventListener('change', applyFilter);
+			$('area').addEventListener('input', () => { const v = AREAS[+$<HTMLInputElement>('area').value]; $('area-out').textContent = v ? `${v.toLocaleString('en')} km²` : 'any'; });
+			$('area').addEventListener('change', applyFilter);
+			const toggle = (id: string, layers: () => string[]) => $(id).addEventListener('change', (e) => {
+				const v = (e.target as HTMLInputElement).checked ? 'visible' : 'none';
+				for (const l of layers()) map.setLayoutProperty(l, 'visibility', v);
+			});
+			toggle('lyr-mun', () => ['mun-fill', 'mun-line']);
+			toggle('lyr-est', () => ['est-line', 'est-label']);
+			toggle('lyr-base', () => baseLayers);
+
+			let hovered: MapGeoJSONFeature | undefined;
+			map.on('mousemove', 'mun-fill', (e) => {
+				if (hovered) map.setFeatureState(hovered, { hover: false });
+				hovered = e.features?.[0];
+				if (hovered) map.setFeatureState(hovered, { hover: true });
+				map.getCanvas().style.cursor = 'pointer';
+			});
+			map.on('mouseleave', 'mun-fill', () => { if (hovered) map.setFeatureState(hovered, { hover: false }); hovered = undefined; map.getCanvas().style.cursor = ''; });
+
+			map.on('click', 'mun-fill', async (e) => {
+				const clave = e.features?.[0]?.properties.clave;
+				if (!clave) return;
+				const filter = encodeURIComponent(JSON.stringify({ op: 'eq', field: 'clave', value: clave }));
+				const fc = await get(`${API}/municipios/items?filter=${filter}&properties=nombre,estado,area_km2,clave`, 'GeoJSON query for the clicked feature');
+				const p = fc.features?.[0]?.properties;
+				if (!p) return;
+				const box = document.createElement('div');
+				box.className = 'pop';
+				box.innerHTML = '<b></b><span></span><dl><dt>Area</dt><dd></dd><dt>INEGI key</dt><dd></dd></dl>';
+				const [b, span] = [box.querySelector('b')!, box.querySelector('span')!];
+				const dds = box.querySelectorAll('dd');
+				b.textContent = p.nombre; span.textContent = p.estado;
+				dds[0].textContent = `${Math.round(p.area_km2).toLocaleString('en')} km²`; dds[1].textContent = p.clave;
+				new Popup({ maxWidth: '240px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+			});
+		}
+	</script>
+
+	<style is:global>
+		:root { --ink: #161412; --paper: #fbf7f1; --red: #b3261e; --line: #ddd3c5; font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
+		body { margin: 0; }
+		#map { position: fixed; inset: 0; }
+		.panel { position: fixed; z-index: 2; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 18px rgb(22 20 18 / 0.12); padding: 0.5rem 0.9rem; max-height: calc(100vh - 2rem); overflow: auto; box-sizing: border-box; }
+		.left { top: 1rem; left: 1rem; width: 290px; }
+		.right { top: 1rem; right: 1rem; width: 320px; }
+		.brand { display: flex; align-items: center; gap: 0.5rem; font: 600 1.35rem 'Outfit', sans-serif; color: var(--red); text-decoration: none; padding: 0.4rem 0 0.6rem; border-bottom: 1px solid var(--line); }
+		.brand span { font: 500 0.75rem system-ui, sans-serif; color: #6a625b; margin-left: auto; text-transform: uppercase; letter-spacing: 0.06em; }
+		details { border-bottom: 1px solid var(--line); padding: 0.6rem 0; }
+		details:last-child { border-bottom: 0; }
+		summary { font: 600 1.02rem 'Outfit', sans-serif; cursor: pointer; margin-bottom: 0.4rem; }
+		summary small, .row small { font: 400 0.75rem system-ui, sans-serif; color: #6a625b; }
+		.row { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0; cursor: pointer; }
+		.row small { margin-left: auto; }
+		.field { display: grid; gap: 0.3rem; margin: 0.5rem 0; }
+		select, input[type=range] { width: 100%; accent-color: var(--red); }
+		select { font: inherit; padding: 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+		input[type=checkbox] { accent-color: var(--red); }
+		.legend { display: grid; gap: 0.2rem; font-size: 0.8rem; color: #3b3632; }
+		.legend i { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px; margin-right: 0.4rem; vertical-align: -2px; }
+		.btn { display: block; text-align: center; margin-top: 0.6rem; padding: 0.55rem; border-radius: 999px; background: var(--red); color: #fff; text-decoration: none; font-weight: 600; }
+		.btn:hover, .btn:focus-visible { background: #7a1712; }
+		.hint { margin: 0 0 0.5rem; font-size: 0.8rem; color: #6a625b; }
+		#log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+		#log li { display: grid; gap: 0.1rem; }
+		#log a { font: 0.72rem ui-monospace, monospace; color: var(--ink); overflow-wrap: anywhere; text-decoration: none; background: #f2ebe1; padding: 0.3rem 0.45rem; border-radius: 6px; }
+		#log a:hover { background: #f7d9d4; }
+		#log li:first-child a { box-shadow: inset 3px 0 var(--red); }
+		#log small { font-size: 0.7rem; color: #6a625b; }
+		.pop b { display: block; font: 600 1rem 'Outfit', sans-serif; }
+		.pop span { color: #6a625b; }
+		.pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0.4rem 0 0; font-size: 0.8rem; }
+		.pop dt { color: #6a625b; } .pop dd { margin: 0; }
+		@media (max-width: 760px) {
+			.left { top: auto; bottom: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; max-height: 45vh; }
+			.right { display: none; }
+		}
+		@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+	</style>
+</body>
+</html>
