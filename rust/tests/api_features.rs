@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::{admin, datasets, export, features::router, tiles},
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -15,7 +15,7 @@ use std::{
 };
 
 fn bearer(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+    let claims = serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": get_current_timestamp() + 3600, "roles": roles});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
@@ -105,11 +105,11 @@ fn ids(body: &Value) -> Vec<i64> {
 async fn serve(service: Publications) -> SocketAddr {
     let verifier = Verifier::new(
         include_bytes!("fixtures/jwt-test-public.pem"),
-        "atlas-test",
-        "atlas",
+        "amatl-test",
+        "amatl",
     )
     .unwrap();
-    let admin_body = atlas::config::Limits::default().admin_body_bytes;
+    let admin_body = amatl::config::Limits::default().admin_body_bytes;
     let app = router(service.clone())
         .merge(datasets::router(service.clone()))
         .merge(tiles::router(service.clone()))
@@ -128,7 +128,7 @@ async fn serve(service: Publications) -> SocketAddr {
 async fn server() -> (SocketAddr, Database, Config) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -154,7 +154,7 @@ async fn server() -> (SocketAddr, Database, Config) {
         "CREATE VIEW items_test.boom_view AS SELECT id, items_test.boom(id) AS name, rank, geom FROM items_test.places",
         "CREATE TABLE items_test.parcelas(id integer PRIMARY KEY, geom geometry(Point,4326), nombre text, tenant_id int4, payload jsonb)",
         "INSERT INTO items_test.parcelas(id, nombre, tenant_id, geom) SELECT id, nombre, tenant, ST_SetSRID(ST_Point(10 + id * 0.01, 10 + id * 0.01), 4326) FROM (VALUES (1,'seven1',7),(2,'nine2',9),(3,'seven3',7),(4,'nobody4',NULL),(5,'seven5',7),(6,'nine6',9)) AS v(id,nombre,tenant)",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'items_test' OR id LIKE 'items\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'items_test' OR id LIKE 'items\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -565,7 +565,7 @@ async fn page_byte_budget(db: &Database, mut config: Config) {
 }
 
 async fn hidden_filter_columns(a: SocketAddr, db: &Database) {
-    let admin = bearer(&["atlas-admin"]);
+    let admin = bearer(&["amatl-admin"]);
     let admin = admin.as_str();
     let publications = "/api/v1/admin/datasets";
     let publish = |id: &str, filter: &str| {

@@ -1,5 +1,5 @@
-CREATE SCHEMA IF NOT EXISTS atlas_catalog;
-CREATE TABLE IF NOT EXISTS atlas_catalog.datasets (
+CREATE SCHEMA IF NOT EXISTS amatl_catalog;
+CREATE TABLE IF NOT EXISTS amatl_catalog.datasets (
     id text PRIMARY KEY,
     config jsonb NOT NULL CHECK (jsonb_typeof(config) = 'object'),
     metadata jsonb NOT NULL CHECK (jsonb_typeof(metadata) = 'object'),

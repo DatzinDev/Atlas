@@ -89,7 +89,7 @@ impl Export {
             }
             // QueryBuilder keeps bind values separate even inside DECLARE.
             let mut cursor =
-                QueryBuilder::<Postgres>::new("DECLARE atlas_export NO SCROLL CURSOR FOR ");
+                QueryBuilder::<Postgres>::new("DECLARE amatl_export NO SCROLL CURSOR FOR ");
             // Oversized features come back as NULL so they never cross the wire.
             let inner = select.sql().as_str().to_owned();
             select.push_bind(i64::from(limits.export_bytes));
@@ -103,7 +103,7 @@ impl Export {
                 .push(bound)
                 .push(" THEN f END FROM (")
                 .push(inner)
-                .push(") atlas_rows(f)");
+                .push(") amatl_rows(f)");
             sqlx::query_with(cursor.sql(), arguments.ok_or(Error::InternalError)?)
                 .execute(&mut **tx)
                 .await
@@ -123,7 +123,7 @@ impl Export {
             .remaining
             .saturating_sub(if self.started { 0 } else { HEADER.len() });
         let mut rows =
-            sqlx::query_scalar::<_, Option<String>>("FETCH FORWARD 128 FROM atlas_export")
+            sqlx::query_scalar::<_, Option<String>>("FETCH FORWARD 128 FROM amatl_export")
                 .fetch(&mut **tx);
         let mut fetched = 0;
         while let Some(row) = rows.try_next().await.map_err(query_error)? {

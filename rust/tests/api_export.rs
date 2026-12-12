@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::export::router,
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -55,7 +55,7 @@ async fn request(a: SocketAddr, path: &str, headers: &str, abandon: bool) -> (St
 async fn downloads_over_http() {
     let mut c = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -71,7 +71,7 @@ async fn downloads_over_http() {
     for sql in [
         "DROP SCHEMA IF EXISTS http_export CASCADE",
         "CREATE SCHEMA http_export",
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'export_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'export_%'",
         "CREATE TABLE http_export.data(id bigint PRIMARY KEY, n numeric, geom geometry(Point,4326))",
         "INSERT INTO http_export.data SELECT n, 12345678901234567890.123, ST_SetSRID(ST_Point(n,n),4326) FROM generate_series(1,9) n",
     ] {
@@ -119,8 +119,8 @@ async fn downloads_over_http() {
     let mut held = service
         .export(
             "export_public",
-            &atlas::domain::Principal::default(),
-            &atlas::domain::Query::default(),
+            &amatl::domain::Principal::default(),
+            &amatl::domain::Query::default(),
             None,
         )
         .await
@@ -220,7 +220,7 @@ async fn downloads_over_http() {
 async fn hides_invalid_stored_private_publication() {
     let mut c = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -231,7 +231,7 @@ async fn hides_invalid_stored_private_publication() {
     for sql in [
         "DROP SCHEMA IF EXISTS http_export_stale CASCADE",
         "CREATE SCHEMA http_export_stale",
-        "DELETE FROM atlas_catalog.datasets WHERE id = 'stale_private'",
+        "DELETE FROM amatl_catalog.datasets WHERE id = 'stale_private'",
         "CREATE TABLE http_export_stale.data(id bigint PRIMARY KEY, geom geometry(Point,4326))",
     ] {
         sqlx::query(sql).execute(&mut *tx).await.unwrap();
@@ -243,7 +243,7 @@ async fn hides_invalid_stored_private_publication() {
         .await
         .unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("UPDATE atlas_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','0') WHERE id='stale_private'")
+    sqlx::query("UPDATE amatl_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','0') WHERE id='stale_private'")
         .execute(&mut *tx)
         .await
         .unwrap();
@@ -255,7 +255,7 @@ async fn hides_invalid_stored_private_publication() {
     )
     .unwrap();
     let app = router(service.clone())
-        .merge(atlas::api::admin::router(service.clone(), 1 << 20))
+        .merge(amatl::api::admin::router(service.clone(), 1 << 20))
         .layer(axum::middleware::from_fn_with_state(
             Arc::new(Some(verifier)),
             authenticate,
@@ -267,7 +267,7 @@ async fn hides_invalid_stored_private_publication() {
     assert!(head.starts_with("http/1.1 404"), "{head} {body}");
     let json: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(json["code"], "dataset_not_found");
-    let claims = serde_json::json!({"sub":"a","iss":"test","aud":"test","exp":jsonwebtoken::get_current_timestamp()+60,"roles":["atlas-admin"]});
+    let claims = serde_json::json!({"sub":"a","iss":"test","aud":"test","exp":jsonwebtoken::get_current_timestamp()+60,"roles":["amatl-admin"]});
     let key =
         jsonwebtoken::EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem"))
             .unwrap();
@@ -364,7 +364,7 @@ async fn serve(service: Publications) -> (SocketAddr, tokio::task::JoinHandle<()
 async fn cuts_oversized_downloads_mid_stream() {
     let mut c = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -379,7 +379,7 @@ async fn cuts_oversized_downloads_mid_stream() {
     for sql in [
         "DROP SCHEMA IF EXISTS http_export_batch CASCADE",
         "CREATE SCHEMA http_export_batch",
-        "DELETE FROM atlas_catalog.datasets WHERE id IN ('batch_big','batch_small')",
+        "DELETE FROM amatl_catalog.datasets WHERE id IN ('batch_big','batch_small')",
         "CREATE TABLE http_export_batch.big(id bigint PRIMARY KEY, label text, geom geometry(Point,4326))",
         "INSERT INTO http_export_batch.big SELECT 1, repeat('b', 1000000), ST_SetSRID(ST_Point(1,1),4326)",
         "CREATE TABLE http_export_batch.small(id bigint PRIMARY KEY, label text, geom geometry(Point,4326))",
@@ -429,7 +429,7 @@ async fn cuts_oversized_downloads_mid_stream() {
 async fn stalled_download_hits_stream_deadline_and_frees_slots() {
     let mut c = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -453,7 +453,7 @@ async fn stalled_download_hits_stream_deadline_and_frees_slots() {
     exec(&[
         "DROP SCHEMA IF EXISTS http_export_slow CASCADE",
         "CREATE SCHEMA http_export_slow",
-        "DELETE FROM atlas_catalog.datasets WHERE id = 'slow_export'",
+        "DELETE FROM amatl_catalog.datasets WHERE id = 'slow_export'",
         "CREATE TABLE http_export_slow.flag(armed boolean)",
         "CREATE TABLE http_export_slow.data(id bigint PRIMARY KEY, label text, geom geometry(Point,4326))",
         "INSERT INTO http_export_slow.data SELECT n, 'x', ST_SetSRID(ST_Point(1,1),4326) FROM generate_series(1,300) n",
@@ -471,7 +471,7 @@ async fn stalled_download_hits_stream_deadline_and_frees_slots() {
     let publication = service.get("slow_export").await.unwrap();
     // Arm the view only after publishing so introspection never sleeps.
     exec(&["INSERT INTO http_export_slow.flag VALUES (true)"]).await;
-    let all = atlas::domain::Query::default();
+    let all = amatl::domain::Query::default();
     let header = r#"{"type":"FeatureCollection","features":["#;
     let (a, server) = serve(service.clone()).await;
     let started = std::time::Instant::now();

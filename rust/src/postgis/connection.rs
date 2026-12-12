@@ -52,7 +52,7 @@ impl Database {
         let options: PgConnectOptions = dsn.parse().map_err(|_| Error::InvalidRequest)?;
         let options = options
             .disable_statement_logging()
-            .application_name("atlas-rust")
+            .application_name("amatl-rust")
             // Lets the server end backends of aborted work (e.g. a forced shutdown) within ~1 s.
             .options([("client_connection_check_interval", "1000")]);
         let limits = &config.limits;

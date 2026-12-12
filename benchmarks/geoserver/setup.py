@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-WORKSPACE = "atlas_bench"
+WORKSPACE = "amatl_bench"
 STORE = "bench"
 DOCKERFILE = Path(__file__).with_name("Dockerfile")
 STORE_DEFAULTS = {
@@ -49,8 +49,8 @@ class Rest:
 
 
 def check_database(name):
-    if not name.startswith("atlas_bench_"):
-        raise ValueError("refusing a database outside atlas_bench_*")
+    if not name.startswith("amatl_bench_"):
+        raise ValueError("refusing a database outside amatl_bench_*")
 
 
 def store_parameters(args):
@@ -152,7 +152,7 @@ def parse(argv):
     parser.add_argument("--layer", type=layer, action="append", required=True)
     parser.add_argument("--db-host", default="postgis")
     parser.add_argument("--db-port", type=int, default=5432)
-    parser.add_argument("--db-user", default="atlas")
+    parser.add_argument("--db-user", default="amatl")
     parser.add_argument("--container", default="atlas-geoserver-1")
     parser.add_argument("--output", type=Path, required=True)
     return parser.parse_args(argv)
@@ -163,7 +163,7 @@ def main(argv=None):
     check_database(args.database)
     if args.output.exists():
         raise SystemExit(f"{args.output} exists; refusing to overwrite")
-    names = ("GEOSERVER_ADMIN_PASSWORD", "ATLAS_BENCH_DB_PASSWORD")
+    names = ("GEOSERVER_ADMIN_PASSWORD", "AMATL_BENCH_DB_PASSWORD")
     secrets = {k: os.environ.get(k) for k in names}
     missing = [k for k, v in secrets.items() if not v]
     if missing:
@@ -177,7 +177,7 @@ def main(argv=None):
     versions = wait_ready(rest, 120)
     plugin = rest.call("GET", "/rest/about/manifest.json?manifest=gs-vectortiles.*")
     parameters = store_parameters(args)
-    configure(rest, parameters, secrets["ATLAS_BENCH_DB_PASSWORD"], args.layer)
+    configure(rest, parameters, secrets["AMATL_BENCH_DB_PASSWORD"], args.layer)
     data = manifest(
         versions,
         plugin["about"]["resource"]["Implementation-Version"],

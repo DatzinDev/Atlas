@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     catalog::{Catalog, Publication},
     config::{Config, Limits},
     domain::{Dataset, Error, Principal, Query},
@@ -19,7 +19,7 @@ async fn open(
 ) -> Result<Export, Error> {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -44,7 +44,7 @@ async fn open(
 async fn cursor_budgets_snapshot_and_cleanup() {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -97,7 +97,7 @@ async fn cursor_budgets_snapshot_and_cleanup() {
         let user = query
             .filter
             .as_ref()
-            .map(|f| atlas::query::predicate::parse(f.get(), &config.limits).unwrap());
+            .map(|f| amatl::query::predicate::parse(f.get(), &config.limits).unwrap());
         let mut baseline = open(&db, &publication, &query, user.clone(), &config.limits)
             .await
             .unwrap();
@@ -207,7 +207,7 @@ async fn publication(db: &Database, config: &Config, table: &str, rows: &str) ->
 async fn cursor_cuts_rows_one_by_one_within_budget() {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();

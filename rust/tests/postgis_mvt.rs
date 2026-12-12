@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::{Config, Limits},
     domain::{Dataset, Error, Metadata, Query},
     postgis::{
@@ -151,7 +151,7 @@ async fn fetch(
     limits: &Limits,
 ) -> Result<Vec<u8>, Error> {
     let filter = filter
-        .map(|t| atlas::query::predicate::parse(t, limits))
+        .map(|t| amatl::query::predicate::parse(t, limits))
         .transpose()?;
     let mut tx = db.begin_read().await?;
     let selection = prepare(&mut tx, None, filter, None, meta).await?;
@@ -161,7 +161,7 @@ async fn fetch(
 async fn setup() -> (Database, [Source; 5]) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -418,7 +418,7 @@ async fn native_mvt_against_real_postgis() {
 async fn polar_vertices_are_clipped_to_the_mercator_domain() {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();

@@ -54,15 +54,15 @@ jobs:
       postgis:
         image: postgis/postgis:16-3.4
         env:
-          POSTGRES_USER: atlas
-          POSTGRES_PASSWORD: atlas
-          POSTGRES_DB: atlas_rust_test
+          POSTGRES_USER: amatl
+          POSTGRES_PASSWORD: amatl
+          POSTGRES_DB: amatl_rust_test
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 10
     env:
-      ATLAS_TEST_DATABASE_URL: postgresql://atlas:atlas@localhost:5432/atlas_rust_test
+      AMATL_TEST_DATABASE_URL: postgresql://amatl:amatl@localhost:5432/amatl_rust_test
     defaults:
       run:
         working-directory: rust

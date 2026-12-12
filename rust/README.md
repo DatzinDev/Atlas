@@ -1,4 +1,4 @@
-# Atlas Rust: inicio rápido
+# Amatl Rust: inicio rápido
 
 Servidor HTTP que publica capas PostGIS como catálogo, GeoJSON, MVT/TileJSON y descargas.
 **Experimental**: MVP sin garantía de aptitud para producción ni de reemplazo de GeoServer.
@@ -19,8 +19,8 @@ Desde la raíz del repositorio:
 
 | Comando | Qué hace |
 |---|---|
-| `make up` | Levanta `postgis` (con `scripts/seed.sql`) y `atlas` en segundo plano: migra y sirve en `127.0.0.1:${ATLAS_PORT:-8080}` |
-| `make migrate` | Aplica las migraciones de `atlas_catalog` en el `postgis` de desarrollo |
+| `make up` | Levanta `postgis` (con `scripts/seed.sql`) y `amatl` en segundo plano: migra y sirve en `127.0.0.1:${AMATL_PORT:-8080}` |
+| `make migrate` | Aplica las migraciones de `amatl_catalog` en el `postgis` de desarrollo |
 | `make serve` | Igual que `make up`, en primer plano |
 | `make logs` / `make down` | Sigue los logs / detiene sin borrar volúmenes |
 | `make check` | `fmt`, `lint` y `test`, los mismos pasos que CI |
@@ -33,24 +33,24 @@ curl -fsS http://127.0.0.1:8080/api/v1/ready
 
 `/ready` responde 200 cuando el pool funciona y el catálogo está en la última migración; si no,
 503 `database_unavailable`. `serve` nunca ejecuta DDL: lo hace `migrate`. Ambos exigen
-`ATLAS_DATABASE_URL` (o `database_url`).
+`AMATL_DATABASE_URL` (o `database_url`).
 
-El servicio `atlas` arranca sin `--config` (solo esquema `public`, sin `[auth]`), así que
+El servicio `amatl` arranca sin `--config` (solo esquema `public`, sin `[auth]`), así que
 rechaza cualquier `Authorization`. Para publicar las capas de `geo` del seed, servir con un
 archivo de configuración y la clave pública ficticia de los tests (nunca en despliegues):
 
 ```bash
-mkdir -p tmp && cat > tmp/atlas-dev.toml <<'EOF'
+mkdir -p tmp && cat > tmp/amatl-dev.toml <<'EOF'
 allowed_schemas = ["geo"]
 public_url = "http://127.0.0.1:8081"
 
 [auth]
 public_key_file = "tests/fixtures/jwt-test-public.pem"
-issuer = "atlas-test"
-audience = "atlas"
+issuer = "amatl-test"
+audience = "amatl"
 EOF
 docker compose --profile rust run --rm -p 127.0.0.1:8081:8081 rust \
-  cargo run --locked -- serve --config /work/tmp/atlas-dev.toml --listen 0.0.0.0:8081
+  cargo run --locked -- serve --config /work/tmp/amatl-dev.toml --listen 0.0.0.0:8081
 ```
 
 `tmp/` está ignorado por git. Las rutas relativas se resuelven desde el directorio de trabajo
@@ -58,15 +58,15 @@ del proceso (`/work/rust` en el contenedor).
 
 ## Configuración
 
-`atlas serve|migrate [--config FILE] [--listen IP:PORT]`. Las claves desconocidas son error;
-`ATLAS_DATABASE_URL` y `ATLAS_LISTEN` prevalecen sobre el TOML y `--listen` sobre el entorno.
+`amatl serve|migrate [--config FILE] [--listen IP:PORT]`. Las claves desconocidas son error;
+`AMATL_DATABASE_URL` y `AMATL_LISTEN` prevalecen sobre el TOML y `--listen` sobre el entorno.
 Un valor inválido termina con `startup_failed` antes de abrir el puerto. Todas las claves con
 su valor por defecto:
 
 ```toml
 listen = "127.0.0.1:8080"         # puerto 0: lo asigna el sistema (evento listening)
-# database_url = "postgresql://…" # sin default; mejor ATLAS_DATABASE_URL
-allowed_schemas = ["public"]      # nunca atlas_catalog, information_schema ni pg_*
+# database_url = "postgresql://…" # sin default; mejor AMATL_DATABASE_URL
+allowed_schemas = ["public"]      # nunca amatl_catalog, information_schema ni pg_*
 # public_url = "https://host/prefijo"  # sin default; sin barra final, query ni fragmento
 
 [limits]
@@ -100,10 +100,10 @@ admin_body_bytes = 262144 # 256 KiB
 page_bytes = 33554432     # 32 MiB, máximo 1 GiB
 
 [auth]                    # opcional; si existe, una fuente de claves, issuer y audience
-public_key_file = "/etc/atlas/jwt-public.pem"  # RSA 2048–8192 bits, SPKI o PKCS#1
+public_key_file = "/etc/amatl/jwt-public.pem"  # RSA 2048–8192 bits, SPKI o PKCS#1
 # jwks_url = "https://identity.example.test/jwks"  # en lugar de public_key_file
 issuer = "https://identity.example.test"
-audience = "atlas"
+audience = "amatl"
 leeway_seconds = 30       # 0..=300
 roles_claim = "roles"     # ruta con puntos, p. ej. "realm_access.roles"
 
@@ -112,7 +112,7 @@ allowed_origins = []      # vacío: sin CORS; ["*"] o hasta 100 "http(s)://host[
 ```
 
 Salvo `pool_min`, `max_offset`, `tile_zoom` y `tile_buffer`, los límites deben ser mayores que 0.
-Sin `[auth]` no hay administración. Atlas no emite tokens: verifica RS256 (`sub`, `iss`, `aud`,
+Sin `[auth]` no hay administración. Amatl no emite tokens: verifica RS256 (`sub`, `iss`, `aud`,
 `exp` y el arreglo de `roles_claim`, opcional) con la clave pública local, cargada una vez al
 arrancar, o con el JWKS del proveedor OIDC. `jwks_url` es HTTPS y sin discovery; el token debe
 traer `kid`. Las claves se renuevan al ver un `kid` desconocido (como máximo una vez por minuto) y
@@ -123,12 +123,12 @@ falla si la primera descarga no da una clave válida. `/ready` no depende del pr
 
 Token de ejemplo firmado con la clave privada **ficticia** de `rust/tests/fixtures/` (pública en
 el repositorio; jamás usarla fuera de desarrollo). En producción el token lo emite el proveedor
-de identidad con el rol `atlas-admin`.
+de identidad con el rol `amatl-admin`.
 
 ```bash
 b64() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
 h=$(printf '{"alg":"RS256","typ":"JWT"}' | b64)
-p=$(printf '{"sub":"dev","iss":"atlas-test","aud":"atlas","exp":%d,"roles":["atlas-admin"]}' \
+p=$(printf '{"sub":"dev","iss":"amatl-test","aud":"amatl","exp":%d,"roles":["amatl-admin"]}' \
   $(($(date +%s) + 3600)) | b64)
 s=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign rust/tests/fixtures/jwt-test-private.pem | b64)
 TOKEN="$h.$p.$s"
@@ -158,7 +158,7 @@ curl -fsS -OJ "$A/datasets/municipios/export?format=geojson"
 ```
 
 Con una política privada se añade `-H "Authorization: Bearer $TOKEN"` con un token cuyos roles
-estén en `view_roles`/`query_roles`/`download_roles`; `atlas-admin` no concede acceso a datos.
+estén en `view_roles`/`query_roles`/`download_roles`; `amatl-admin` no concede acceso a datos.
 Una exportación incompleta (sin `]}` final) es una descarga fallida.
 
 ## Logs y eventos
@@ -179,27 +179,27 @@ Una línea JSON por evento en stderr; nunca cabeceras, cuerpos, tokens, SQL ni D
 
 ## Despliegue
 
-La imagen `runtime` contiene solo el binario y corre como uid/gid 65532 (`ENTRYPOINT atlas`):
+La imagen `runtime` contiene solo el binario y corre como uid/gid 65532 (`ENTRYPOINT amatl`):
 
 ```bash
-docker build --target runtime -t atlas-rust:experimental rust
-docker run --rm --network host --env-file atlas-ddl.env -v "$PWD/atlas.toml:/etc/atlas.toml:ro" \
-  atlas-rust:experimental migrate --config /etc/atlas.toml
-docker run --rm --name atlas-rust --network host --env-file atlas-service.env \
-  -v "$PWD/atlas.toml:/etc/atlas.toml:ro" -v "$PWD/public.pem:/etc/atlas/jwt-public.pem:ro" \
-  atlas-rust:experimental serve --config /etc/atlas.toml --listen 127.0.0.1:8081
+docker build --target runtime -t amatl-rust:experimental rust
+docker run --rm --network host --env-file amatl-ddl.env -v "$PWD/amatl.toml:/etc/amatl.toml:ro" \
+  amatl-rust:experimental migrate --config /etc/amatl.toml
+docker run --rm --name amatl-rust --network host --env-file amatl-service.env \
+  -v "$PWD/amatl.toml:/etc/amatl.toml:ro" -v "$PWD/public.pem:/etc/amatl/jwt-public.pem:ro" \
+  amatl-rust:experimental serve --config /etc/amatl.toml --listen 127.0.0.1:8081
 curl -fsS http://127.0.0.1:8081/api/v1/ready
-docker stop --timeout 360 atlas-rust
+docker stop --timeout 360 amatl-rust
 ```
 
-Cada env-file define `ATLAS_DATABASE_URL`; nunca montar una clave privada. Migrar con un rol DDL
-(propietario de `atlas_catalog`, CREATE sobre la base) y servir con un rol de servicio que solo
-tenga USAGE en `atlas_catalog`, SELECT/INSERT/UPDATE/DELETE en `datasets`, SELECT en `migrations`
+Cada env-file define `AMATL_DATABASE_URL`; nunca montar una clave privada. Migrar con un rol DDL
+(propietario de `amatl_catalog`, CREATE sobre la base) y servir con un rol de servicio que solo
+tenga USAGE en `amatl_catalog`, SELECT/INSERT/UPDATE/DELETE en `datasets`, SELECT en `migrations`
 y USAGE/SELECT sobre las fuentes permitidas. Ambos necesitan USAGE sobre el esquema de la
 extensión PostGIS (`SELECT extnamespace::regnamespace FROM pg_extension WHERE extname =
 'postgis'`) y, si no es `public`, tenerlo en su `search_path`.
 
-Detrás de un proxy, configurar `public_url` con el prefijo público: Atlas ignora `Forwarded` y
+Detrás de un proxy, configurar `public_url` con el prefijo público: Amatl ignora `Forwarded` y
 `X-Forwarded-*`. SIGTERM drena antes de cerrar: el plazo del supervisor debe cubrir
 `shutdown_seconds`. Rutas, cabeceras, CORS y errores en [api.md](../docs/rust/api.md#transporte-y-coherencia);
 evidencia en [acceptance.md](../docs/rust/acceptance.md).

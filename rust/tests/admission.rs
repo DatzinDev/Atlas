@@ -1,4 +1,4 @@
-use atlas::{domain::Error, services::admission::Admission};
+use amatl::{domain::Error, services::admission::Admission};
 use std::{
     sync::{
         Arc,
@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 // PostGIS tests share pg_stat_activity accounting, so they must not overlap.
 static POSTGIS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-const ACTIVE_SESSIONS: &str = "SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND pid <> pg_backend_pid() AND state IN ('active','idle in transaction')";
+const ACTIVE_SESSIONS: &str = "SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND pid <> pg_backend_pid() AND state IN ('active','idle in transaction')";
 
 // R15
 #[tokio::test]
@@ -92,7 +92,7 @@ async fn cancelled_callers_keep_slots_until_workers_finish() {
 
 #[tokio::test]
 async fn postgis_cancellation_and_stalled_http_release_slots() {
-    use atlas::{
+    use amatl::{
         config::Config,
         domain::{Principal, Query},
         migrations::migrate,
@@ -103,7 +103,7 @@ async fn postgis_cancellation_and_stalled_http_release_slots() {
     let _serial = POSTGIS.lock().await;
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -118,7 +118,7 @@ async fn postgis_cancellation_and_stalled_http_release_slots() {
     for sql in [
         "DROP SCHEMA IF EXISTS admission_test CASCADE",
         "CREATE SCHEMA admission_test",
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'admission_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'admission_%'",
         "CREATE TABLE admission_test.data(id integer PRIMARY KEY, value text, geom geometry(Point,4326))",
         "INSERT INTO admission_test.data SELECT n, 'small', ST_SetSRID(ST_Point(0,0),4326) FROM generate_series(1,3) n",
         "CREATE TABLE admission_test.big AS SELECT n AS id, repeat('x',65536) AS value, ST_SetSRID(ST_Point(0,0),4326) AS geom FROM generate_series(1,256) n",
@@ -152,7 +152,7 @@ async fn postgis_cancellation_and_stalled_http_release_slots() {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let mut tx = db.begin_catalog().await.unwrap();
-            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND wait_event_type='Lock' AND query LIKE '%admission_test%'").fetch_one(&mut *tx).await.unwrap();
+            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND wait_event_type='Lock' AND query LIKE '%admission_test%'").fetch_one(&mut *tx).await.unwrap();
             tx.rollback().await.unwrap(); if blocked == 2 { break; }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -230,7 +230,7 @@ async fn postgis_cancellation_and_stalled_http_release_slots() {
     );
     drop(exports);
     wait_for_features(&service, &publication).await;
-    let app = atlas::api::export::router(service.clone())
+    let app = amatl::api::export::router(service.clone())
         .route("/api/v1/health", axum::routing::get(|| async { "ok" }))
         .layer(axum::Extension(Principal::default()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -311,13 +311,13 @@ async fn postgis_cancellation_and_stalled_http_release_slots() {
 }
 
 async fn wait_for_features(
-    service: &atlas::services::publications::Publications,
-    publication: &atlas::catalog::Publication,
+    service: &amatl::services::publications::Publications,
+    publication: &amatl::catalog::Publication,
 ) {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             match service
-                .features(publication, &atlas::domain::Query::default(), None)
+                .features(publication, &amatl::domain::Query::default(), None)
                 .await
             {
                 Ok(_) => break,
@@ -368,7 +368,7 @@ async fn get_admitted(address: std::net::SocketAddr, target: &'static str) -> St
 // R15
 #[tokio::test]
 async fn stalled_exports_cannot_starve_items_and_tiles() {
-    use atlas::{
+    use amatl::{
         config::Config,
         domain::{Principal, Query},
         migrations::migrate,
@@ -379,7 +379,7 @@ async fn stalled_exports_cannot_starve_items_and_tiles() {
     let _serial = POSTGIS.lock().await;
     let mut config = Config::parse(
         "[limits]\ndata_operations=3\nexport_operations=1\npool_max=6\nstream_seconds=120",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -390,7 +390,7 @@ async fn stalled_exports_cannot_starve_items_and_tiles() {
     for sql in [
         "DROP SCHEMA IF EXISTS admission_fair CASCADE",
         "CREATE SCHEMA admission_fair",
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'fairness_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'fairness_%'",
         "CREATE TABLE admission_fair.data(id integer PRIMARY KEY, value text, geom geometry(Point,4326))",
         "INSERT INTO admission_fair.data SELECT n, 'small', ST_SetSRID(ST_Point(0,0),4326) FROM generate_series(1,3) n",
         "CREATE TABLE admission_fair.big AS SELECT n AS id, repeat('x',65536) AS value, ST_SetSRID(ST_Point(0,0),4326) AS geom FROM generate_series(1,256) n",
@@ -407,8 +407,8 @@ async fn stalled_exports_cannot_starve_items_and_tiles() {
         service.create(body.as_bytes()).await.unwrap();
     }
     let publication = service.get("fairness_small").await.unwrap();
-    let app = atlas::api::export::router(service.clone())
-        .merge(atlas::api::features::router(service.clone()))
+    let app = amatl::api::export::router(service.clone())
+        .merge(amatl::api::features::router(service.clone()))
         .layer(axum::Extension(Principal::default()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -488,7 +488,7 @@ async fn stalled_exports_cannot_starve_items_and_tiles() {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let mut tx = db.begin_catalog().await.unwrap();
-            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND wait_event_type='Lock' AND query LIKE '%admission_fair%'").fetch_one(&mut *tx).await.unwrap();
+            let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND wait_event_type='Lock' AND query LIKE '%admission_fair%'").fetch_one(&mut *tx).await.unwrap();
             tx.rollback().await.unwrap();
             if blocked == 2 {
                 break;
@@ -549,13 +549,13 @@ async fn stalled_exports_cannot_starve_items_and_tiles() {
 
 #[tokio::test]
 async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
-    use atlas::{
+    use amatl::{
         catalog::Catalog, config::Config, domain::Principal, migrations::migrate,
         postgis::connection::Database, services::publications::Publications,
     };
     use sqlx::Connection;
     let _serial = POSTGIS.lock().await;
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").unwrap();
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").unwrap();
     // One connection is left for catalog work: pool_max - data_operations = 1.
     let mut config = Config::parse(
         "[limits]\npool_max=3\ndata_operations=2\nexport_operations=1\nacquire_seconds=1",
@@ -570,7 +570,7 @@ async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
     for sql in [
         "DROP SCHEMA IF EXISTS admission_reserve CASCADE",
         "CREATE SCHEMA admission_reserve",
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'reservation_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'reservation_%'",
         "CREATE TABLE admission_reserve.data(id integer PRIMARY KEY, value text, geom geometry(Point,4326))",
         "INSERT INTO admission_reserve.data VALUES (1,'small',ST_SetSRID(ST_Point(0,0),4326))",
         "CREATE VIEW admission_reserve.slow AS SELECT d.* FROM admission_reserve.data d CROSS JOIN pg_sleep(3)",
@@ -585,8 +585,8 @@ async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
         .unwrap();
     // `/ready` uses its own Catalog over the same Database, as the binary wires it.
     let ready = Catalog::new(db.clone(), config.clone()).unwrap();
-    let app = atlas::api::datasets::router(service.clone())
-        .merge(atlas::api::features::router(service.clone()))
+    let app = amatl::api::datasets::router(service.clone())
+        .merge(amatl::api::features::router(service.clone()))
         .route(
             "/api/v1/ready",
             axum::routing::get(move || {
@@ -603,7 +603,7 @@ async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    // Observe through a connection outside Atlas' pool.
+    // Observe through a connection outside Amatl' pool.
     let mut observer = sqlx::PgConnection::connect(&dsn).await.unwrap();
 
     // Two slow items hold both data slots while a burst of catalog requests arrives.
@@ -612,7 +612,7 @@ async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
         .collect();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let sleeping: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND wait_event='PgSleep'")
+            let sleeping: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND wait_event='PgSleep'")
                 .fetch_one(&mut observer)
                 .await
                 .unwrap();
@@ -638,7 +638,7 @@ async fn catalog_traffic_cannot_take_connections_from_admitted_work() {
     server.abort();
     let mut tx = db.begin_catalog().await.unwrap();
     for sql in [
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'reservation_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'reservation_%'",
         "DROP SCHEMA admission_reserve CASCADE",
     ] {
         sqlx::query(sql).execute(&mut *tx).await.unwrap();

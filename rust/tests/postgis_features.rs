@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::{Config, Limits},
     domain::{Dataset, Error, Metadata, Query},
     postgis::{
@@ -23,11 +23,11 @@ async fn run_with(
     let (dataset, meta) = source;
     let query: Query = serde_json::from_str(query).unwrap();
     query.validate(limits.max_limit, limits.max_offset)?;
-    let fixed = atlas::postgis::selection::fixed(dataset, limits)?;
+    let fixed = amatl::postgis::selection::fixed(dataset, limits)?;
     let user = query
         .filter
         .as_ref()
-        .map(|f| atlas::query::predicate::parse(f.get(), limits))
+        .map(|f| amatl::query::predicate::parse(f.get(), limits))
         .transpose()?;
     let mut tx = db.begin_read().await?;
     let selection = prepare(&mut tx, fixed, user, query.bbox, meta).await?;
@@ -51,7 +51,7 @@ type Source = (Dataset, Metadata);
 async fn setup() -> (Database, Source, Source, Source) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();

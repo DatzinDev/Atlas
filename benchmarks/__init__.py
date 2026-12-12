@@ -1,1 +1,1 @@
-"""Reproducible developer benchmarks, outside Atlas runtime."""
+"""Reproducible developer benchmarks, outside Amatl runtime."""

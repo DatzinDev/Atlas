@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::{admin::router, datasets},
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -18,7 +18,7 @@ const LIST: &str = "/api/v1/admin/datasets";
 const ITEM: &str = "/api/v1/admin/datasets/api_roads";
 
 fn bearer(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+    let claims = serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": get_current_timestamp() + 3600, "roles": roles});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
@@ -131,7 +131,7 @@ async fn declared(address: SocketAddr, method: &str, target: &str, headers: &str
 fn settings(schema: &str) -> Config {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -148,7 +148,7 @@ async fn server() -> (SocketAddr, Database) {
         "DROP SCHEMA IF EXISTS admin_test CASCADE",
         "CREATE SCHEMA admin_test",
         "CREATE TABLE admin_test.roads(id integer PRIMARY KEY, name text, geom geometry(LineString,4326))",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'admin_test' OR id LIKE 'api\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'admin_test' OR id LIKE 'api\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -160,8 +160,8 @@ async fn server() -> (SocketAddr, Database) {
 async fn serve(config: Config, db: Database) -> SocketAddr {
     let verifier = Verifier::new(
         include_bytes!("fixtures/jwt-test-public.pem"),
-        "atlas-test",
-        "atlas",
+        "amatl-test",
+        "amatl",
     )
     .unwrap();
     let service = Publications::new(db, config).unwrap();
@@ -181,7 +181,7 @@ async fn serve(config: Config, db: Database) -> SocketAddr {
 #[tokio::test]
 async fn admin_routes_over_real_http() {
     let (a, db) = server().await;
-    let (admin, viewer) = (bearer(&["atlas-admin"]), bearer(&["viewer"]));
+    let (admin, viewer) = (bearer(&["amatl-admin"]), bearer(&["viewer"]));
     let revision = |n: &str| format!("{admin}If-Match: {n}\r\n");
     let large = BODY.replace("Roads", &"x".repeat(1024));
     let unknown = BODY.replace("\"properties\"", "\"extra\":1,\"properties\"");
@@ -476,7 +476,7 @@ async fn admin_routes_over_real_http() {
         .await;
         for stored in [r#"[" viewer"]"#, "[]"] {
             let mut tx = db.begin_catalog().await.unwrap();
-            sqlx::query("UPDATE atlas_catalog.datasets SET config=jsonb_set(config,ARRAY['access',$1],$2::jsonb) WHERE id='api_roles'")
+            sqlx::query("UPDATE amatl_catalog.datasets SET config=jsonb_set(config,ARRAY['access',$1],$2::jsonb) WHERE id='api_roles'")
                 .bind(key)
                 .bind(stored)
                 .execute(&mut *tx)
@@ -518,7 +518,7 @@ async fn admin_routes_over_real_http() {
     for id in ["api_a", "api_c"] {
         expect(a, ("POST", LIST, &admin, &public(id)), "201", "etag: \"1\"").await;
     }
-    edit(r#"INSERT INTO atlas_catalog.datasets(id,config,metadata) SELECT 'api_b', jsonb_set(jsonb_set(config,'{id}','"api_b"'),'{source,schema}','"retirado"'), metadata FROM atlas_catalog.datasets WHERE id='api_a'"#).await;
+    edit(r#"INSERT INTO amatl_catalog.datasets(id,config,metadata) SELECT 'api_b', jsonb_set(jsonb_set(config,'{id}','"api_b"'),'{source,schema}','"retirado"'), metadata FROM amatl_catalog.datasets WHERE id='api_a'"#).await;
     let marked = |id: &str, revision: i64| serde_json::json!({"id": id, "revision": revision, "error": "schema_changed"});
     let page = listed(a, LIST, &admin).await;
     assert_eq!(ids(&page, "publications"), ["api_a", "api_b", "api_c"]);

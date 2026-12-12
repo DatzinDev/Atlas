@@ -3,32 +3,32 @@ x-rust: &rust
   build:
     context: ./rust
     target: dev
-  image: atlas-rust-dev
-  user: "${ATLAS_UID:-1000}:${ATLAS_GID:-1000}"
+  image: amatl-rust-dev
+  user: "${AMATL_UID:-1000}:${AMATL_GID:-1000}"
   environment: &rust-env
     CARGO_NET_OFFLINE: "true"
-    ATLAS_DATABASE_URL: postgresql://${POSTGRES_USER:-atlas}:${POSTGRES_PASSWORD:-atlas}@postgis:5432/${POSTGRES_DB:-atlas}
+    AMATL_DATABASE_URL: postgresql://${POSTGRES_USER:-amatl}:${POSTGRES_PASSWORD:-amatl}@postgis:5432/${POSTGRES_DB:-amatl}
   volumes:
     - .:/work
-    - atlas-cargo-registry:/usr/local/cargo/registry
-    - atlas-rust-target:/target
+    - amatl-cargo-registry:/usr/local/cargo/registry
+    - amatl-rust-target:/target
 
 services:
   postgis:
     image: postgis/postgis:16-3.4
-    container_name: atlas-postgis
+    container_name: amatl-postgis
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-atlas}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-atlas}
-      POSTGRES_DB: ${POSTGRES_DB:-atlas}
+      POSTGRES_USER: ${POSTGRES_USER:-amatl}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-amatl}
+      POSTGRES_DB: ${POSTGRES_DB:-amatl}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
       - ./scripts/seed.sql:/docker-entrypoint-initdb.d/10-seed.sql:ro
-      - atlas-postgis-data:/var/lib/postgresql/data
+      - amatl-postgis-data:/var/lib/postgresql/data
     healthcheck:
       test:
-        ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-atlas} -d ${POSTGRES_DB:-atlas}"]
+        ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-amatl} -d ${POSTGRES_DB:-amatl}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -38,13 +38,13 @@ services:
     profiles: [rust]
     image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
     environment:
-      POSTGRES_USER: atlas
-      POSTGRES_PASSWORD: atlas
-      POSTGRES_DB: atlas_rust_test
+      POSTGRES_USER: amatl
+      POSTGRES_PASSWORD: amatl
+      POSTGRES_DB: amatl_rust_test
     tmpfs:
       - /var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U atlas -d atlas_rust_test"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U amatl -d amatl_rust_test"]
       interval: 2s
       timeout: 5s
       retries: 30
@@ -53,21 +53,21 @@ services:
     <<: *rust
     environment:
       <<: *rust-env
-      ATLAS_TEST_DATABASE_URL: postgresql://atlas:atlas@postgis-rust:5432/atlas_rust_test
+      AMATL_TEST_DATABASE_URL: postgresql://amatl:amatl@postgis-rust:5432/amatl_rust_test
     depends_on:
       postgis:
         condition: service_healthy
       postgis-rust:
         condition: service_healthy
 
-  atlas:
+  amatl:
     <<: *rust
     command:
       - sh
       - -c
       - cargo run --locked -- migrate && exec cargo run --locked -- serve --listen 0.0.0.0:8080
     ports:
-      - "127.0.0.1:${ATLAS_PORT:-8080}:8080"
+      - "127.0.0.1:${AMATL_PORT:-8080}:8080"
     depends_on:
       postgis:
         condition: service_healthy
@@ -76,7 +76,7 @@ services:
   geoserver:
     profiles: [bench]
     build: ./benchmarks/geoserver
-    image: atlas-bench-geoserver:3.0.2
+    image: amatl-bench-geoserver:3.0.2
     environment:
       GEOSERVER_ADMIN_PASSWORD: ${GEOSERVER_ADMIN_PASSWORD:-}
     cpus: 2
@@ -88,6 +88,6 @@ services:
         condition: service_healthy
 
 volumes:
-  atlas-postgis-data:
-  atlas-cargo-registry:
-  atlas-rust-target:
+  amatl-postgis-data:
+  amatl-cargo-registry:
+  amatl-rust-target:

@@ -11,7 +11,7 @@ from psycopg.conninfo import conninfo_to_dict
 from benchmarks.geoserver import cases, equivalence, setup
 
 ARGS = Namespace(
-    db_host="postgis", db_port=5432, database="atlas_bench_x", schema="run_x", db_user="atlas"
+    db_host="postgis", db_port=5432, database="amatl_bench_x", schema="run_x", db_user="amatl"
 )
 
 
@@ -25,12 +25,12 @@ class FakeRest:
 
 def test_refuses_databases_outside_the_benchmark_prefix(tmp_path, monkeypatch):
     monkeypatch.setenv("GEOSERVER_ADMIN_PASSWORD", "admin-secret")
-    monkeypatch.setenv("ATLAS_BENCH_DB_PASSWORD", "db-secret")
-    for name in ("atlas", "postgres", "bench_atlas", "atlas_benchx"):
+    monkeypatch.setenv("AMATL_BENCH_DB_PASSWORD", "db-secret")
+    for name in ("amatl", "postgres", "bench_amatl", "amatl_benchx"):
         argv = ["--database", name, "--schema", "s", "--layer", "a=t"]
-        with pytest.raises(ValueError, match="atlas_bench_"):
+        with pytest.raises(ValueError, match="amatl_bench_"):
             setup.main([*argv, "--url", "http://192.0.2.1:9", "--output", str(tmp_path / "m")])
-    setup.check_database("atlas_bench_run")
+    setup.check_database("amatl_bench_run")
 
 
 def test_image_and_plugin_are_pinned_to_one_version():
@@ -56,7 +56,7 @@ def test_password_reaches_the_store_but_never_the_manifest():
     text = json.dumps(manifest)
     assert "db-secret" not in text and "passwd" not in text
     assert manifest["versions"] == {"GeoServer": "3.0.2"}
-    assert manifest["config"]["datastore"]["database"] == "atlas_bench_x"
+    assert manifest["config"]["datastore"]["database"] == "amatl_bench_x"
 
 
 def test_setup_only_touches_its_workspace_and_drops_tile_caching():
@@ -66,17 +66,17 @@ def test_setup_only_touches_its_workspace_and_drops_tile_caching():
     assert all(setup.WORKSPACE in p for _, p in mutating if p != "/rest/workspaces")
     created = next(b for m, p, b in rest.calls if p == "/rest/workspaces")
     assert created == {"workspace": {"name": setup.WORKSPACE}}
-    assert ("DELETE", "/gwc/rest/layers/atlas_bench:points") in mutating
+    assert ("DELETE", "/gwc/rest/layers/amatl_bench:points") in mutating
     feature = next(b for m, p, b in rest.calls if p.endswith("/featuretypes"))["featureType"]
     assert feature["srs"] == "EPSG:3857" and feature["nativeName"] == "features"
 
 
 def test_missing_container_stops_before_touching_geoserver(tmp_path, monkeypatch):
     monkeypatch.setenv("GEOSERVER_ADMIN_PASSWORD", "admin-secret")
-    monkeypatch.setenv("ATLAS_BENCH_DB_PASSWORD", "db-secret")
+    monkeypatch.setenv("AMATL_BENCH_DB_PASSWORD", "db-secret")
     monkeypatch.setattr(setup, "Rest", lambda *a: pytest.fail("GeoServer was contacted"))
     monkeypatch.setattr(setup.subprocess, "run", lambda *a, **k: Namespace(returncode=1, stdout=""))
-    argv = ["--database", "atlas_bench_x", "--schema", "s", "--layer", "a=t"]
+    argv = ["--database", "amatl_bench_x", "--schema", "s", "--layer", "a=t"]
     with pytest.raises(SystemExit, match="--container"):
         setup.main([*argv, "--container", "other-geoserver-1", "--output", str(tmp_path / "m")])
     assert not (tmp_path / "m").exists()
@@ -85,7 +85,7 @@ def test_missing_container_stops_before_touching_geoserver(tmp_path, monkeypatch
 def test_existing_output_is_never_overwritten(tmp_path, monkeypatch):
     out = tmp_path / "manifest.json"
     out.write_text("{}")
-    argv = ["--database", "atlas_bench_x", "--schema", "s", "--layer", "a=t", "--output", str(out)]
+    argv = ["--database", "amatl_bench_x", "--schema", "s", "--layer", "a=t", "--output", str(out)]
     with pytest.raises(SystemExit, match="exists"):
         setup.main(argv)
     assert out.read_text() == "{}"
@@ -138,7 +138,7 @@ def test_spatial_filters_keep_wgs84_and_every_polygon():
 def test_page_maps_limit_offset_sort_bbox_and_properties():
     query = {"bbox": [-104, 20, -102, 22], "properties": ["nombre"], "sort": ["nombre:desc"]}
     p = page({**query, "limit": 10, "offset": 20, "filter": {"op": "is_not_null", "field": "n"}})
-    assert p["typeNames"] == "atlas_bench:points"
+    assert p["typeNames"] == "amatl_bench:points"
     assert p["srsName"] == "EPSG:4326" and p["outputFormat"] == "application/json"
     assert p["count"] == "10" and p["startIndex"] == "20"
     assert p["sortBy"] == "nombre D,id A"
@@ -204,7 +204,7 @@ def test_difference_tolerates_one_quantum_of_nine_decimals():
     assert equivalence.difference([(1, point, {})], []) == "count"
 
 
-GEOSERVER = os.environ.get("ATLAS_GEOSERVER_URL")
+GEOSERVER = os.environ.get("AMATL_GEOSERVER_URL")
 FIXTURE = """
 CREATE SCHEMA run_eq;
 CREATE TABLE run_eq.features (id bigint PRIMARY KEY, label text, value float8,
@@ -231,7 +231,7 @@ SELECT ST_AsMVT(q, 'eq', 4096, 'geom', 'id') AS tile FROM (
 """
 
 
-@pytest.mark.skipif(not GEOSERVER, reason="ATLAS_GEOSERVER_URL is not set")
+@pytest.mark.skipif(not GEOSERVER, reason="AMATL_GEOSERVER_URL is not set")
 async def test_geoserver_bodies_match_postgis_oracles(bench_db, database_url):
     conn = bench_db
     await conn.execute(FIXTURE)
@@ -241,7 +241,7 @@ async def test_geoserver_bodies_match_postgis_oracles(bench_db, database_url):
     info = conninfo_to_dict(database_url)
     rest = setup.Rest(GEOSERVER, "admin", os.environ["GEOSERVER_ADMIN_PASSWORD"])
     args = Namespace(
-        db_host=os.environ.get("ATLAS_GEOSERVER_DB_HOST", "postgis"),
+        db_host=os.environ.get("AMATL_GEOSERVER_DB_HOST", "postgis"),
         db_port=5432,
         database=name,
         schema="run_eq",
