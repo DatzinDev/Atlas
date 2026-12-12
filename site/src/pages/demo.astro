@@ -9,9 +9,9 @@ import logo from '../assets/logo.svg';
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
 	<title>Live demo · Amatl</title>
-	<meta name="description" content="Mexico's states and municipalities served live by Amatl: vector tiles, filters, GeoJSON queries and downloads." />
+	<meta name="description" content="Jalisco served live by Amatl from IIEG data: 125 municipalities, 12 regions, 403,409 businesses, roads and water bodies as vector tiles, filters, GeoJSON queries and a streamed download." />
 	<meta property="og:title" content="Amatl live demo" />
-	<meta property="og:description" content="Mexico's states and municipalities served live by Amatl: vector tiles, filters, GeoJSON queries and downloads." />
+	<meta property="og:description" content="Jalisco served live by Amatl from IIEG data: 125 municipalities, 12 regions, 403,409 businesses, roads and water bodies as vector tiles, filters, GeoJSON queries and a streamed download." />
 	<meta property="og:url" content="https://amatl.datzin.com.mx/demo/" />
 	<meta property="og:site_name" content="Amatl" />
 	<meta property="og:image" content="https://amatl.datzin.com.mx/og.png" />
@@ -19,15 +19,15 @@ import logo from '../assets/logo.svg';
 	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
 </head>
 <body>
-	<div id="map" role="region" aria-label="Map of Mexico served by Amatl"></div>
+	<div id="map" role="region" aria-label="Map of Jalisco served by Amatl"></div>
 
 	<aside class="panel left">
 		<a class="brand" href="/"><img src={logo.src} alt="" width="28" height="28" /> amatl <span>live demo</span></a>
 
 		<details open>
 			<summary>Layers</summary>
-			<label class="row"><input type="checkbox" id="lyr-mun" checked /> Municipalities <small>2,469 polygons</small></label>
-			<label class="row"><input type="checkbox" id="lyr-est" checked /> States <small>32, a PostGIS view</small></label>
+			<label class="row"><input type="checkbox" id="lyr-mun" checked /> Municipalities <small>125 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-est" checked /> Regions <small>12 polygons</small></label>
 			<label class="row"><input type="checkbox" id="lyr-base" checked /> Basemap <small>OpenFreeMap</small></label>
 		</details>
 
@@ -35,7 +35,7 @@ import logo from '../assets/logo.svg';
 			<summary>Style</summary>
 			<label class="field">Color municipalities by
 				<select id="color">
-					<option value="state">State</option>
+					<option value="region">Region</option>
 					<option value="area">Area (km²)</option>
 				</select>
 			</label>
@@ -44,8 +44,8 @@ import logo from '../assets/logo.svg';
 
 		<details open>
 			<summary>Filter <small>applied on the server</small></summary>
-			<label class="field">State
-				<select id="state"><option value="">All of Mexico</option></select>
+			<label class="field">Region
+				<select id="state"><option value="">All of Jalisco</option></select>
 			</label>
 			<label class="field">Minimum area: <output id="area-out">any</output>
 				<input type="range" id="area" min="0" max="5" step="1" value="0" />
@@ -82,7 +82,9 @@ import logo from '../assets/logo.svg';
 
 		const API = `${location.origin}/api/v1/datasets`;
 		const TONES = ['#7a1712', '#b3261e', '#d9483b', '#ee7f70'];
-		const AREAS = [0, 100, 500, 1000, 2500, 5000];
+		const AREAS = [0, 100, 250, 500, 1000, 2000];
+		const REGION_COLORS = ['#7a1712', '#d9483b', '#6a625b', '#ee7f70', '#a35a1f', '#3b3632', '#e9b36b', '#b3261e', '#9c938a', '#d08a3a', '#c9bfb3', '#f3a396'];
+		const JALISCO: [[number, number], [number, number]] = [[-105.75, 18.9], [-101.45, 22.8]];
 		const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 		const log = $('log');
 
@@ -105,9 +107,11 @@ import logo from '../assets/logo.svg';
 			container: 'map',
 			hash: true,
 			style: 'https://tiles.openfreemap.org/styles/positron',
-			bounds: [[-118.5, 14.3], [-86.7, 32.8]],
+			bounds: JALISCO,
+			// ponytail: the demo stays on Jalisco, so the set of tiles is small and caches well
+			maxBounds: [[-110, 15.5], [-97, 26]],
 			fitBoundsOptions: { padding: { left: 320, right: 340, top: 20, bottom: 20 } },
-			attributionControl: { compact: true, customAttribution: 'Data: INEGI 2020 via CONABIO; Jalisco layers: IIEG' },
+			attributionControl: { compact: true, customAttribution: 'Data: IIEG Jalisco, INEGI' },
 		});
 		let baseLayers: string[] = [];
 		let munTiles = '';
@@ -115,17 +119,20 @@ import logo from '../assets/logo.svg';
 		map.once('style.load', async () => {
 			baseLayers = map.getStyle().layers.map((l) => l.id);
 			const firstLabel = baseLayers.find((id) => map.getLayer(id)?.type === 'symbol');
-			const [mun, est] = await Promise.all([
-				get(`${API}/municipios/tilejson.json`, 'TileJSON for MapLibre'),
-				get(`${API}/estados/tilejson.json`, 'TileJSON for MapLibre'),
+			const [mun, est, lbl] = await Promise.all([
+				get(`${API}/municipios_jalisco/tilejson.json`, 'TileJSON for MapLibre'),
+				get(`${API}/regiones/tilejson.json`, 'TileJSON for MapLibre'),
+				get(`${API}/regiones_etiquetas/tilejson.json`, 'TileJSON for MapLibre'),
 			]);
 			munTiles = mun.tiles[0];
 			map.addSource('mun', { type: 'vector', tiles: [munTiles], minzoom: mun.minzoom, maxzoom: mun.maxzoom });
 			map.addSource('est', { type: 'vector', tiles: est.tiles, minzoom: est.minzoom, maxzoom: est.maxzoom });
-			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios', paint: { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72], 11, ['case', ['boolean', ['feature-state', 'hover'], false], 0.3, 0.12]] } }, firstLabel);
-			map.addLayer({ id: 'mun-line', type: 'line', source: 'mun', 'source-layer': 'municipios', paint: { 'line-color': '#fbf7f1', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.2, 9, 1] } }, firstLabel);
-			map.addLayer({ id: 'est-line', type: 'line', source: 'est', 'source-layer': 'estados', paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 9, 2] } });
-			map.addLayer({ id: 'est-label', type: 'symbol', source: 'est', 'source-layer': 'estados', minzoom: 4.5, layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Bold'], 'text-size': 12 }, paint: { 'text-color': '#161412', 'text-halo-color': '#fbf7f1', 'text-halo-width': 1.5 } });
+			// Labels come from a PostGIS view of ST_PointOnSurface, so each region is labelled once.
+			map.addSource('lbl', { type: 'vector', tiles: lbl.tiles, minzoom: lbl.minzoom, maxzoom: lbl.maxzoom });
+			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios_jalisco', paint: { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72], 11, ['case', ['boolean', ['feature-state', 'hover'], false], 0.3, 0.12]] } }, firstLabel);
+			map.addLayer({ id: 'mun-line', type: 'line', source: 'mun', 'source-layer': 'municipios_jalisco', paint: { 'line-color': '#fbf7f1', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.2, 9, 1] } }, firstLabel);
+			map.addLayer({ id: 'est-line', type: 'line', source: 'est', 'source-layer': 'regiones', paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 9, 2] } });
+			map.addLayer({ id: 'est-label', type: 'symbol', source: 'lbl', 'source-layer': 'regiones_etiquetas', layout: { 'text-field': ['get', 'region'], 'text-font': ['Noto Sans Bold'], 'text-size': 13 }, paint: { 'text-color': '#161412', 'text-halo-color': '#fbf7f1', 'text-halo-width': 1.5 } });
 			paint();
 			record('GET', munTiles, 'vector tiles, one request per tile');
 			fillStates();
@@ -137,11 +144,11 @@ import logo from '../assets/logo.svg';
 		function paint() {
 			const byArea = $<HTMLSelectElement>('color').value === 'area';
 			map.setPaintProperty('mun-fill', 'fill-color', byArea
-				? ['step', ['get', 'area_km2'], TONES[3], 250, TONES[2], 1000, TONES[1], 5000, TONES[0]]
-				: ['match', ['%', ['get', 'cve_ent'], 4], 0, TONES[0], 1, TONES[1], 2, TONES[2], TONES[3]]);
+				? ['step', ['get', 'area_km2'], TONES[3], 250, TONES[2], 750, TONES[1], 1500, TONES[0]]
+				: ['match', ['get', 'cve_region'], ...REGION_COLORS.flatMap((c, i) => [i + 1, c]), '#9c938a']);
 			$('legend').innerHTML = byArea
-				? ['< 250', '250–1,000', '1,000–5,000', '> 5,000 km²'].map((t, i) => `<span><i style="background:${TONES[3 - i]}"></i>${t}</span>`).join('')
-				: '<span>Neighbouring states use different tones of the logo palette.</span>';
+				? ['< 250', '250–750', '750–1,500', '> 1,500 km²'].map((t, i) => `<span><i style="background:${TONES[3 - i]}"></i>${t}</span>`).join('')
+				: '<span>The 12 regions of Jalisco, as defined by IIEG.</span>';
 		}
 
 
@@ -247,11 +254,11 @@ import logo from '../assets/logo.svg';
 
 		let states: { id: number; nombre: string; bounds: [number, number, number, number] }[] = [];
 		async function fillStates() {
-			const fc = await get(`${API}/estados/items?properties=nombre&sort=nombre:asc&limit=32`, 'GeoJSON page, sorted on the server');
+			const fc = await get(`${API}/regiones/items?properties=region,cve_region&sort=region:asc&limit=12`, 'GeoJSON page, sorted on the server');
 			states = fc.features.map((f: any) => {
 				const xs: number[] = [], ys: number[] = [];
 				for (const poly of f.geometry.coordinates) for (const [x, y] of poly[0]) { xs.push(x); ys.push(y); }
-				return { id: f.id, nombre: f.properties.nombre, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+				return { id: f.properties.cve_region, nombre: f.properties.region, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
 			});
 			$('state').append(...states.map((s) => new Option(s.nombre, String(s.id))));
 		}
@@ -260,7 +267,7 @@ import logo from '../assets/logo.svg';
 			const args: object[] = [];
 			const state = $<HTMLSelectElement>('state').value;
 			const area = AREAS[+$<HTMLInputElement>('area').value];
-			if (state) args.push({ op: 'eq', field: 'cve_ent', value: +state });
+			if (state) args.push({ op: 'eq', field: 'cve_region', value: +state });
 			if (area) args.push({ op: 'gte', field: 'area_km2', value: area });
 			return args.length === 0 ? null : args.length === 1 ? args[0] : { op: 'and', args };
 		}
@@ -272,17 +279,19 @@ import logo from '../assets/logo.svg';
 			const tiles = munTiles + q;
 			(map.getSource('mun') as any).setTiles([tiles]);
 			record('GET', tiles, f ? 'filtered vector tiles' : 'vector tiles');
-			const dl = `${API}/municipios/export?format=geojson${f ? '&' + q.slice(1) : ''}`;
+			const dl = `${API}/municipios_jalisco/export?format=geojson${f ? '&' + q.slice(1) : ''}`;
 			$<HTMLAnchorElement>('download').href = dl;
-			const s = states.find((s) => String(s.id) === $<HTMLSelectElement>('state').value);
-			if (s) map.fitBounds(s.bounds, { padding: { left: 320, right: 340, top: 40, bottom: 40 }, maxZoom: 9 });
 		}
 
 		function wire() {
-			$<HTMLAnchorElement>('download').href = `${API}/municipios/export?format=geojson`;
+			$<HTMLAnchorElement>('download').href = `${API}/municipios_jalisco/export?format=geojson`;
 			$('download').addEventListener('click', (e) => record('GET', (e.currentTarget as HTMLAnchorElement).href, 'streamed GeoJSON download'));
 			$('color').addEventListener('change', paint);
-			$('state').addEventListener('change', applyFilter);
+			$('state').addEventListener('change', () => {
+				applyFilter();
+				const s = states.find((s) => String(s.id) === $<HTMLSelectElement>('state').value);
+				map.fitBounds(s ? s.bounds : JALISCO, { padding: { left: 320, right: 340, top: 40, bottom: 40 }, maxZoom: 10 });
+			});
 			$('area').addEventListener('input', () => { const v = AREAS[+$<HTMLInputElement>('area').value]; $('area-out').textContent = v ? `${v.toLocaleString('en')} km²` : 'any'; });
 			$('area').addEventListener('change', applyFilter);
 			const toggle = (id: string, layers: () => string[]) => $(id).addEventListener('change', (e) => {
@@ -303,19 +312,21 @@ import logo from '../assets/logo.svg';
 			map.on('mouseleave', 'mun-fill', () => { if (hovered) map.setFeatureState(hovered, { hover: false }); hovered = undefined; map.getCanvas().style.cursor = ''; });
 
 			map.on('click', 'mun-fill', async (e) => {
-				const clave = e.features?.[0]?.properties.clave;
+				const clave = e.features?.[0]?.properties.cvegeo_municipio;
 				if (!clave || (map.getLayer('denue') && map.queryRenderedFeatures(e.point, { layers: ['denue'] }).length)) return;
-				const filter = encodeURIComponent(JSON.stringify({ op: 'eq', field: 'clave', value: clave }));
-				const fc = await get(`${API}/municipios/items?filter=${filter}&properties=nombre,estado,area_km2,clave`, 'GeoJSON query for the clicked feature');
+				const filter = encodeURIComponent(JSON.stringify({ op: 'eq', field: 'cvegeo_municipio', value: clave }));
+				const fc = await get(`${API}/municipios_jalisco/items?filter=${filter}&properties=nombre,region,area_km2,cvegeo_municipio,cuadernillos`, 'GeoJSON query for the clicked feature');
 				const p = fc.features?.[0]?.properties;
 				if (!p) return;
 				const box = document.createElement('div');
 				box.className = 'pop';
-				box.innerHTML = '<b></b><span></span><dl><dt>Area</dt><dd></dd><dt>INEGI key</dt><dd></dd></dl>';
+				box.innerHTML = '<b></b><span></span><dl><dt>Area</dt><dd></dd><dt>INEGI key</dt><dd></dd></dl><a target="_blank" rel="noopener">Municipal profile (IIEG, PDF)</a>';
 				const [b, span] = [box.querySelector('b')!, box.querySelector('span')!];
 				const dds = box.querySelectorAll('dd');
-				b.textContent = p.nombre; span.textContent = p.estado;
-				dds[0].textContent = `${Math.round(p.area_km2).toLocaleString('en')} km²`; dds[1].textContent = p.clave;
+				b.textContent = p.nombre; span.textContent = `Región ${p.region}`;
+				dds[0].textContent = `${Math.round(p.area_km2).toLocaleString('en')} km²`; dds[1].textContent = p.cvegeo_municipio;
+				const link = box.querySelector('a')!;
+				if (p.cuadernillos?.startsWith('https://')) link.href = p.cuadernillos; else link.remove();
 				new Popup({ maxWidth: '240px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
 			});
 		}
@@ -358,6 +369,7 @@ import logo from '../assets/logo.svg';
 		.pop span { color: #6a625b; }
 		.pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0.4rem 0 0; font-size: 0.8rem; }
 		.pop dt { color: #6a625b; } .pop dd { margin: 0; }
+		.pop a { display: block; margin-top: 0.5rem; color: var(--red); font-weight: 600; }
 		@media (max-width: 760px) {
 			.left { top: auto; bottom: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; max-height: 45vh; }
 			.right { display: none; }
