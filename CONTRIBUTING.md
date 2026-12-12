@@ -1,8 +1,8 @@
-# Cómo contribuir a Atlas
+# Cómo contribuir a Amatl
 
 ## Antes de empezar
 
-Atlas es un servidor en Rust (`rust/`). Su contrato está en [docs/rust/](docs/rust/README.md):
+Amatl es un servidor en Rust (`rust/`). Su contrato está en [docs/rust/](docs/rust/README.md):
 `spec.md` (requisitos R01–R17), `architecture.md`, `api.md` y `openapi.yaml`. Las convenciones
 de código, SQL y tests están en [docs/conventions.md](docs/conventions.md).
 

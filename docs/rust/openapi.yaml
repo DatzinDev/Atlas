@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Atlas Rust REST API
+  title: Amatl Rust REST API
   version: 0.1.0
   description: Contrato del MVP, probado contra el servidor en rust/tests/openapi.rs. Véanse spec.md y api.md.
 servers: [{url: /api/v1}]

@@ -1,4 +1,4 @@
-# Atlas — guía para agentes
+# Amatl — guía para agentes
 
 Servidor REST en Rust que publica tablas y vistas de PostGIS como GeoJSON, MVT y descargas, con
 políticas por dataset sobre JWT externos. Un único paquete Cargo en `rust/`.
@@ -23,7 +23,7 @@ escribe un ADR en `docs/adr/`; no la instales en el PR.
    introspección, citados con `quote_identifier`.
 2. **Toda reproyección es `ST_Transform` en PostGIS.** Nunca aritmética de coordenadas en Rust.
 3. **Todo listado está acotado** por los límites de la configuración; las descargas van por cursor.
-4. **Atlas no autentica.** Valida JWT de un emisor externo (ADR 0008, 0010) y aplica políticas
+4. **Amatl no autentica.** Valida JWT de un emisor externo (ADR 0008, 0010) y aplica políticas
    por dataset. Nada de usuarios, login ni sesiones.
 5. **Se respetan las fronteras de `docs/rust/architecture.md`.** `api/` y `auth/` no construyen SQL.
 6. **Un módulo, un archivo de test.** `rust/src/query/predicate.rs` → `rust/tests/query_predicate.rs`.

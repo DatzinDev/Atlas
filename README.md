@@ -1,4 +1,4 @@
-# Atlas
+# Amatl
 
 A Rust server that publishes PostGIS tables and views to the web as GeoJSON, vector tiles
 (MVT/TileJSON) and downloads, with per-dataset access policies on top of an external JWT issuer.

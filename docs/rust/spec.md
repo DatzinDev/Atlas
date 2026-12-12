@@ -1,4 +1,4 @@
-# SDD — Atlas Rust
+# SDD — Amatl Rust
 
 Contrato objetivo aprobado, no descripción del runtime actual. Épica [#203](https://github.com/DatzinDev/Atlas/issues/203).
 Los IDs siguientes deben aparecer en issues y pruebas de aceptación. La API nueva es `/api/v1`.
@@ -25,7 +25,7 @@ Rust coordina la API, políticas y recursos; PostGIS almacena, filtra, reproyect
 | R10 MVT | XYZ 3857, ST_AsMVTGeom/ST_AsMVT, TileJSON; vacío válido 200; límite de candidatos/bytes produce 413 antes de enviar payload. |
 | R11 Exportación | GeoJSON completo por cursor en lotes; sin paginación implícita; límites comprobados y limpieza al desconectar. |
 | R12 Identidad | JWT externos RS256: firma, issuer, audience, exp obligatorios; validar nbf si existe; nunca confiar en claims sin verificar. |
-| R13 Políticas | roles por dataset y operación view/query/download; atlas-admin administra pero no concede acceso implícito a los datos. |
+| R13 Políticas | roles por dataset y operación view/query/download; amatl-admin administra pero no concede acceso implícito a los datos. |
 | R14 Privacidad | Nueva publicación privada y denegada por defecto; acceso anónimo solo explícito; token inválido devuelve 401 incluso en dataset público. |
 | R15 Recursos | Límites de parser, pool, consultas activas, tiempo, filas y bytes; saturación 503, presupuestos 413; nunca éxito parcial oculto. |
 | R16 Operación | Binario/contenedor, health/readiness, logs estructurados sin secretos; shutdown drena trabajo y cierra conexiones. |
@@ -63,7 +63,7 @@ publicadas, filtro fijo, enabled y política. La introspección valida cada camp
 public concede view/query anónimos; descarga anónima requiere public_download. Para privados,
 cada operación exige intersección de roles; query/download requieren también view.
 Un dataset invisible o deshabilitado devuelve 404 en rutas de datos; falta de una operación
-sobre un dataset visible devuelve 403. Un rol atlas-admin gestiona el catálogo administrativo.
+sobre un dataset visible devuelve 403. Un rol amatl-admin gestiona el catálogo administrativo.
 No se aceptan claves, issuer o rutas de JWKS suministradas por el token.
 
 ## Límites iniciales configurables

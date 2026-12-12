@@ -1,6 +1,6 @@
 # Medición HTTP reutilizable
 
-`compare.py` usa solo Python 3.11+ estándar; funciona sin instalar Atlas, PostGIS ni paquetes.
+`compare.py` usa solo Python 3.11+ estándar; funciona sin instalar Amatl, PostGIS ni paquetes.
 Una corrida = una URL/caso/revisión/dataset, GET o POST JSON (`--body archivo.json`).
 No crea datos ni configura servidores. El cierre Python conserva las métricas existentes;
 este instrumento se usará al disponer del servidor Rust. GeoServer queda para después.
@@ -40,7 +40,7 @@ extent, ids, tipos, propiedades y coordenadas cuantizadas exactas. Un sample inv
 `mismatch`: `count`, `ids`, `geometry_or_properties` o `content`; los errores registran además el
 `code` del cuerpo `{code,message,request_id}`. Preparar la expectativa desde PostGIS
 (`json_build_object`/`ST_AsMVT` con `ST_TileEnvelope`, extent 4096, buffer 64), nunca desde Rust.
-Compilar con `cargo build --release --locked` y pasar `--pin` con el binario, `atlas.toml` y el
+Compilar con `cargo build --release --locked` y pasar `--pin` con el binario, `amatl.toml` y el
 script del oráculo: se guardan sus SHA-256 en los metadatos. `--server-cgroup` y `--db-cgroup`
 (directorios cgroup v2: el binario en `systemd-run --user --scope`, PostGIS en
 `system.slice/docker-<id>.scope`) guardan CPU y memoria actual/pico al inicio (`resources_before`) y
@@ -56,16 +56,16 @@ y Rust release son comparables entre sí; el informe histórico ASGI no lo es di
 
 `benchmarks/geoserver/` fija GeoServer 3.0.2 por digest y la extensión vector-tiles de la misma
 versión por SHA-256 en el build. El servicio `geoserver` del perfil `bench` usa 2 CPU, 1 GiB y heap
-fijo de 640 MiB en loopback. `python3 -m benchmarks.geoserver.setup --database atlas_bench_... \
+fijo de 640 MiB en loopback. `python3 -m benchmarks.geoserver.setup --database amatl_bench_... \
 --schema ... --layer nombre=tabla --output geoserver.json`, con `GEOSERVER_ADMIN_PASSWORD` y
-`ATLAS_BENCH_DB_PASSWORD` por entorno, rechaza bases fuera de `atlas_bench_*` y salidas existentes.
-Recrea solo el workspace `atlas_bench` (pool máximo 10, bbox exacto, capas EPSG:3857), quita la
+`AMATL_BENCH_DB_PASSWORD` por entorno, rechaza bases fuera de `amatl_bench_*` y salidas existentes.
+Recrea solo el workspace `amatl_bench` (pool máximo 10, bbox exacto, capas EPSG:3857), quita la
 caché GWC de cada capa y espera a WFS. El manifiesto guarda versiones, hashes del Dockerfile y de la
 configuración, JDK, heap y cuotas, nunca contraseñas.
 
 `python3 -m benchmarks.geoserver.cases --case CASO --layer capa [--query query.json] [--tile z/x/y]`
 imprime una línea JSON con la URL para `compare.py --engine geoserver`, o `status: n/a` con motivo
-para `catalog` y `tilejson`, que no tienen equivalente y se informan como N/A. La Query de Atlas se
+para `catalog` y `tilejson`, que no tienen equivalente y se informan como N/A. La Query de Amatl se
 traduce solo en el generador: `filter` a ECQL, `bbox` y polígonos en EPSG:4326, `properties` a
 `propertyName`, `sort` más el id como desempate final a `sortBy`, `limit`/`offset` a
 `count`/`startIndex`; `export` es WFS completo sin paginar. `mvt-tile` pide WMS GetMap MVT sin GWC
@@ -80,8 +80,8 @@ id de `capa.N` y quita el id repetido en properties; `difference()` nombra `coun
 `properties` o `geometry` (tolerancia 1.5e-9 grados: GeoTools y PROJ difieren en el último dígito y
 ese cuanto puede pasar de 1e-9 en flotante); `coverage()` compara capas, extent, número e ids de
 features de un MVT contra `ST_AsMVT` e informa aparte las geometrías cuantizadas distintas, que no
-hacen fallar la cobertura. Con `ATLAS_GEOSERVER_URL`, `GEOSERVER_ADMIN_PASSWORD` y
-`ATLAS_TEST_DATABASE_URL`, `test_geoserver.py` verifica contra GeoServer y PostGIS reales una página
+hacen fallar la cobertura. Con `AMATL_GEOSERVER_URL`, `GEOSERVER_ADMIN_PASSWORD` y
+`AMATL_TEST_DATABASE_URL`, `test_geoserver.py` verifica contra GeoServer y PostGIS reales una página
 con bbox, sort y properties y la cobertura de una tesela no vacía; sin ellas se salta. `compare.py`
 no cambia: integrar estas normalizaciones a la medición es parte de #231.
 
@@ -98,7 +98,7 @@ si alguna corrida falla.
 `gs-mvt` (cobertura de capas, extent e ids por `coverage`; la geometría cuantizada no invalida).
 `--engine python` también acepta `gs-json`, porque Python serializa los flotantes por su cuenta.
 `--kind set-json` compara una exportación (`--case export`) como conjunto de features ordenado por
-id, porque ninguna exportación de Atlas promete orden. El resumen incluye `p99_ms` solo con 1.000 o
+id, porque ninguna exportación de Amatl promete orden. El resumen incluye `p99_ms` solo con 1.000 o
 más muestras válidas; si no, `null`. Un caso de la matriz puede llevar `label`, que reemplaza a
 `case` en el nombre de la corrida para medir el mismo caso sobre varias capas.
 

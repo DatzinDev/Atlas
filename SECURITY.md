@@ -9,7 +9,7 @@ No se requiere acceso a infraestructura de producción para reproducir un fallo.
 
 ## Versiones soportadas
 
-Las correcciones se publican en la última versión disponible de Atlas. Las ramas de
+Las correcciones se publican en la última versión disponible de Amatl. Las ramas de
 trabajo y versiones anteriores no reciben soporte de seguridad independiente.
 
 ## Releases

@@ -17,7 +17,7 @@ invalid_filter. En datasets EPSG:3857 bbox y polígonos se recortan a latitud
 ±85.0511287798066 (no es error; un polígono sin parte dentro no selecciona filas). Si el CRS
 nativo no es 4326 se densifican cada 1° antes de transformar; una selección transformada
 inválida, vacía o sin área es 400, nunca un 200 casi vacío. Parámetros desconocidos o repetidos
-y claves JSON duplicadas son 400, no se ignoran. No aceptar ATLAS_FILTER, CQL o SQL del cliente.
+y claves JSON duplicadas son 400, no se ignoran. No aceptar AMATL_FILTER, CQL o SQL del cliente.
 Todas las rutas usan un único parser de query string con reglas idénticas: los segmentos vacíos
 (`&&`, `&` final) se ignoran; par sin `=`, clave no admitida por la ruta o repetida, `%` mal
 formado o UTF-8 inválido tras decodificar `%`/`+` son 400 invalid_request; un valor vacío es 400
@@ -111,7 +111,7 @@ publicación nueva con revision 1: un ETag anterior no la identifica.
 
 Bearer JWT RS256 emitido externamente, sub/iss/aud/exp obligatorios y roles array de strings.
 Sin token: Principal anónimo. Si hay token, siempre verificarlo antes de aplicar acceso público.
-Solo atlas-admin usa /admin; no equivale a autorización de query/download.
+Solo amatl-admin usa /admin; no equivale a autorización de query/download.
 Un anónimo en /admin, o en una descarga de un dataset público sin public_download, recibe 403
 permission_denied sin `WWW-Authenticate`: es intencional, porque el acceso no depende solo de
 autenticarse (también hace falta el rol).
@@ -134,10 +134,10 @@ Su detalle administrativo responde 409 schema_changed con `ETag: "<revision>"`; 
 (lee antes de escribir) y DELETE con ese ETag en If-Match la retira (204). En las rutas públicas no
 hay 409: la publicación desaparece del catálogo y su detalle es 404. Antes de desplegar, detectar
 las de roles inválidos con un SELECT de solo lectura, que solo requiere SELECT sobre
-atlas_catalog.datasets (no el rol DDL):
+amatl_catalog.datasets (no el rol DDL):
 
 ```sql
-SELECT id, revision FROM atlas_catalog.datasets
+SELECT id, revision FROM amatl_catalog.datasets
 WHERE EXISTS (
   SELECT FROM unnest(ARRAY['view_roles','query_roles','download_roles']) AS k,
     LATERAL (SELECT config->'access'->k AS v) AS l
@@ -168,7 +168,7 @@ Toda respuesta lleva `x-request-id` con formato `<nonce>-<n>` (nonce de 16 hex f
 arrancar, contador del proceso); en errores coincide con `request_id` del cuerpo. Se ignora el
 `x-request-id` del cliente. Cada petición deja una línea JSON `event: request` en stderr con
 request_id, method, path (sin query), status, duration_ms y `code` en errores.
-Excepción: lo que rechaza el parser HTTP/1 de hyper antes del enrutado no llega a Atlas y recibe
+Excepción: lo que rechaza el parser HTTP/1 de hyper antes del enrutado no llega a Amatl y recibe
 la respuesta automática de hyper, sin cuerpo, `x-request-id`, nosniff, CORS ni línea de log: URI de
 más de 65.534 bytes con la cabecera completa dentro del búfer (414), línea de petición o cabecera
 mal formada (400), y cabecera que no cabe en el búfer de lectura (8 KiB + 100 × 4 KiB) o más de
@@ -193,7 +193,7 @@ method_not_allowed es una ruta existente con otro método y conserva la cabecera
 Ambos, como /ready en 503 (database_unavailable), usan el error uniforme con
 Content-Type: application/json y Cache-Control: no-store. Export sin cupo de export libre
 (`export_operations`) responde 503 capacity_exceeded inmediato, antes de cabeceras. /health y /ready no autentican:
-cualquier Authorization se ignora. Toda respuesta que llega a Atlas, incluidas MVT y exportaciones en
+cualquier Authorization se ignora. Toda respuesta que llega a Amatl, incluidas MVT y exportaciones en
 streaming, lleva X-Content-Type-Options: nosniff (salvo la excepción de hyper descrita arriba).
 No convertir resultados truncados en 200. Errores tardíos de stream
 interrumpen el cuerpo y se registran; no pueden sustituir headers ya enviados.
