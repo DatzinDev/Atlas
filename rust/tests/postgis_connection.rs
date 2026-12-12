@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::Config,
     domain::Error,
     postgis::{
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 // R15
 #[tokio::test]
 async fn timeout_saturation_rollback_cancel_and_close() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let config = Config::parse(
         "[limits]\npool_max=2\ndata_operations=1\nexport_operations=1\nacquire_seconds=1\nquery_seconds=1",
         Some(dsn),
@@ -67,7 +67,7 @@ async fn timeout_saturation_rollback_cancel_and_close() {
     let _ = task.await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let mut tx = database.begin_read().await.unwrap();
-    let active: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND state='active' AND pid <> pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
+    let active: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND state='active' AND pid <> pg_backend_pid()").fetch_one(&mut *tx).await.unwrap();
     assert_eq!(active, 0);
     assert!(start.elapsed() < Duration::from_secs(3));
     drop(tx);
@@ -103,7 +103,7 @@ async fn raised(database: &Database, code: &str) -> sqlx::Error {
 
 #[tokio::test]
 async fn sqlstate_mapping() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let config = Config::parse("", Some(dsn), None).unwrap();
     let database = Database::open(&config).await.unwrap();
     for (code, expected) in [
@@ -183,7 +183,7 @@ async fn timeouts(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>) -> (Strin
 }
 
 /// Session default as seen by a plain connection with the same DSN (server default plus
-/// whatever the URL itself carries), without any Atlas option.
+/// whatever the URL itself carries), without any Amatl option.
 async fn session_default(dsn: &str) -> String {
     use sqlx::Connection;
     let mut connection = sqlx::PgConnection::connect(dsn).await.unwrap();
@@ -198,7 +198,7 @@ async fn session_default(dsn: &str) -> String {
 
 #[tokio::test]
 async fn statement_timeout_is_transaction_local_without_startup_options() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let server_default = session_default(&dsn).await;
     let config = Config::parse(
         "[limits]\npool_max=2\ndata_operations=1\nexport_operations=1\nquery_seconds=30",
@@ -224,7 +224,7 @@ async fn statement_timeout_is_transaction_local_without_startup_options() {
 
 #[tokio::test]
 async fn url_options_are_kept_and_transaction_timeout_still_wins() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let separator = if dsn.contains('?') { '&' } else { '?' };
     let dsn = format!("{dsn}{separator}options=-c%20statement_timeout%3D7s");
     let config = Config::parse(
@@ -237,7 +237,7 @@ async fn url_options_are_kept_and_transaction_timeout_still_wins() {
     let mut tx = database.begin_read().await.unwrap();
     let (current, reset) = timeouts(&mut tx).await;
     assert_eq!(current, "30s");
-    // The URL's own startup option is the session default; Atlas adds none on top of it.
+    // The URL's own startup option is the session default; Amatl adds none on top of it.
     assert_eq!(reset, "7000");
     drop(tx);
     database.close().await;

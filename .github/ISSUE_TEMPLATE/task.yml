@@ -13,20 +13,18 @@ body:
     id: component
     attributes:
       label: Componente
-      description: Determina qué `docs/components/*.md` hay que leer antes de empezar.
+      description: Módulo de `rust/src/` que toca la tarea.
       options:
-        - core
-        - postgis
-        - layers
-        - wfs
-        - wms
-        - styles
-        - rendering
-        - tiles
-        - raster
-        - exports
         - api
-        - integration
+        - auth
+        - catalog
+        - config
+        - domain
+        - exports
+        - migrations
+        - postgis
+        - query
+        - services
         - ci
         - docs
     validations:
@@ -49,9 +47,8 @@ body:
       label: Documentación a leer
       description: Rutas concretas. El implementador no debería necesitar nada más.
       value: |
-        - `docs/components/<componente>.md`
-        - `docs/components/security.md` (si toca SQL, filtros o permisos)
-        - `requirements.md` §
+        - `docs/rust/spec.md` (requisito R..)
+        - `docs/rust/api.md` / `docs/rust/openapi.yaml` (si cambia el contrato HTTP)
     validations:
       required: true
 
@@ -60,9 +57,9 @@ body:
     attributes:
       label: Contrato esperado
       description: Firmas de lo que se expone al terminar. Sin implementación.
-      render: python
+      render: rust
       placeholder: |
-        def parse_filters(params: Mapping[str, str], layer: Layer) -> list[Filter]: ...
+        pub fn parse(input: &str, dataset: &Publication) -> Result<Predicate, Error>;
     validations:
       required: true
 
@@ -72,8 +69,8 @@ body:
       label: Archivos
       description: Qué se crea o modifica. Si son más de 4, probablemente hay que partir el issue.
       value: |
-        - `src/atlas/`
-        - `tests/`
+        - `rust/src/`
+        - `rust/tests/`
     validations:
       required: true
 
@@ -84,8 +81,8 @@ body:
       description: Checkboxes verificables, no deseos. Cada uno debe poder marcarse sin discusión.
       value: |
         - [ ]
-        - [ ] Tests en `tests/.../test_*.py` cubren el camino feliz y los casos de error
-        - [ ] `ruff check .` y `mypy src/` pasan
+        - [ ] Tests en `rust/tests/<módulo>.rs` cubren el camino feliz y los casos de error
+        - [ ] `make check` (fmt, clippy y test) pasa
     validations:
       required: true
 
@@ -107,8 +104,7 @@ body:
       description: El comando exacto que demuestra que funciona.
       render: bash
       value: |
-        docker compose up -d
-        pytest tests/<componente> -x
+        make check
     validations:
       required: true
 

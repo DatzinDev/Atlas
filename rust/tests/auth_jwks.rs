@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     auth::{
         jwks::{Jwks, MAX_JWKS_BYTES, MAX_KEYS, Timing, trusted_url},
         jwt::Verifier,
@@ -78,7 +78,7 @@ async fn start(body: String) -> (Arc<Provider>, String) {
 }
 
 fn token(pem: &[u8], kid: Option<&str>, change: impl FnOnce(&mut Value)) -> String {
-    let mut claims = json!({"sub":"alice", "iss":"https://idp.test", "aud":"atlas",
+    let mut claims = json!({"sub":"alice", "iss":"https://idp.test", "aud":"amatl",
         "exp":get_current_timestamp()+3600, "realm_access":{"roles":["reader"]}});
     change(&mut claims);
     let mut header = Header::new(Algorithm::RS256);
@@ -259,11 +259,11 @@ async fn age_renewal_is_rate_limited_and_never_blocks_a_known_kid() {
 async fn verifies_tokens_with_mapped_roles() {
     let (provider, url) = start(first()).await;
     let jwks = || Jwks::load(&url, timing());
-    for (issuer, audience) in [(" ", "atlas"), ("i", "")] {
+    for (issuer, audience) in [(" ", "amatl"), ("i", "")] {
         assert!(Verifier::from_jwks(jwks().await.unwrap(), issuer, audience).is_err());
     }
     let verifier = || async {
-        Verifier::from_jwks(jwks().await.unwrap(), "https://idp.test", "atlas").unwrap()
+        Verifier::from_jwks(jwks().await.unwrap(), "https://idp.test", "amatl").unwrap()
     };
     for roles in ["", "a..b", ".roles"] {
         assert!(verifier().await.with_roles_claim(roles).is_err());
@@ -299,7 +299,7 @@ async fn verifies_tokens_with_mapped_roles() {
             kid: Some("first".into()),
             ..Header::new(Algorithm::HS256)
         },
-        &json!({"sub":"alice","iss":"https://idp.test","aud":"atlas","exp":get_current_timestamp()+60}),
+        &json!({"sub":"alice","iss":"https://idp.test","aud":"amatl","exp":get_current_timestamp()+60}),
         &EncodingKey::from_secret(b"first"),
     )
     .unwrap();

@@ -1,4 +1,4 @@
-use atlas::config::Config;
+use amatl::config::Config;
 
 #[test]
 fn defaults_and_overrides_are_validated() {
@@ -32,7 +32,7 @@ fn defaults_and_overrides_are_validated() {
     for text in [
         "extra=1",
         "allowed_schemas=[]",
-        "allowed_schemas=['atlas_catalog']",
+        "allowed_schemas=['amatl_catalog']",
         "database_url='sqlite:///bad'",
         // The pool must keep at least one connection beyond the admitted data operations.
         "[limits]\npool_max=10\ndata_operations=10",
@@ -91,7 +91,7 @@ fn allowed_schemas_reject_system_schemas() {
         "['pg_custom']",
         "['public','pg_catalog']",
         "['datos','information_schema']",
-        "['public','atlas_catalog']",
+        "['public','amatl_catalog']",
     ] {
         let text = format!("allowed_schemas={schemas}");
         assert!(Config::parse(&text, None, None).is_err(), "{text}");
@@ -122,7 +122,7 @@ fn pool_size_reserves_connections_beyond_data_operations() {
 
 #[tokio::test]
 async fn jwt_trust_configuration_is_closed_and_local() {
-    let text = "[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='atlas-test'\naudience='atlas'";
+    let text = "[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='amatl-test'\naudience='amatl'";
     let config = Config::parse(text, None, None).unwrap();
     let auth = config.auth.unwrap();
     assert_eq!(auth.leeway_seconds, 30);

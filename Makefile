@@ -1,13 +1,13 @@
 COMPOSE := docker compose --profile rust
 RUN := $(COMPOSE) run --rm rust
 DB := $(COMPOSE) exec -T postgis
-PGUSER := $(or $(POSTGRES_USER),atlas)
-PGDB := $(or $(POSTGRES_DB),atlas)
+PGUSER := $(or $(POSTGRES_USER),amatl)
+PGDB := $(or $(POSTGRES_DB),amatl)
 BACKUPS := backups
 FILE ?= $(lastword $(sort $(wildcard $(BACKUPS)/*.dump)))
 
-export ATLAS_UID ?= $(shell id -u)
-export ATLAS_GID ?= $(shell id -g)
+export AMATL_UID ?= $(shell id -u)
+export AMATL_GID ?= $(shell id -g)
 
 .PHONY: build fmt lint test check migrate up serve logs restart down shell backup restore
 
@@ -29,17 +29,17 @@ migrate:
 	$(RUN) cargo run --locked -- migrate
 
 up:
-	$(COMPOSE) up -d --build atlas
-	@echo "Atlas en http://127.0.0.1:$${ATLAS_PORT:-8080}/api/v1/health (make logs)"
+	$(COMPOSE) up -d --build amatl
+	@echo "Amatl en http://127.0.0.1:$${AMATL_PORT:-8080}/api/v1/health (make logs)"
 
 serve:
-	$(COMPOSE) up --build atlas
+	$(COMPOSE) up --build amatl
 
 logs:
-	$(COMPOSE) logs -f atlas
+	$(COMPOSE) logs -f amatl
 
 restart:
-	$(COMPOSE) restart atlas
+	$(COMPOSE) restart amatl
 
 down:
 	$(COMPOSE) down

@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::{Config, Limits},
     domain::{Dataset, Error, Metadata},
     postgis::{
@@ -60,7 +60,7 @@ async fn refused(db: &Database, table: &str, json: &str, meta: &Metadata) -> boo
 async fn setup() -> (Database, Metadata, Metadata) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();

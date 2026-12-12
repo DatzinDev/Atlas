@@ -1,4 +1,4 @@
-"""Standalone HTTP probe: standard library only, no Atlas runtime imports."""
+"""Standalone HTTP probe: standard library only, no Amatl runtime imports."""
 
 import argparse
 import hashlib

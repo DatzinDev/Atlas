@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::tiles::router,
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -14,7 +14,7 @@ use std::{
 };
 
 fn bearer(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+    let claims = serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": get_current_timestamp() + 3600, "roles": roles});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
@@ -40,7 +40,7 @@ async fn get(address: SocketAddr, target: &str, headers: &str) -> (String, Strin
 
 async fn stored_extent(db: &Database, id: &str) -> serde_json::Value {
     let mut tx = db.begin_catalog().await.unwrap();
-    let sql = "SELECT metadata->'extent' FROM atlas_catalog.datasets WHERE id = $1";
+    let sql = "SELECT metadata->'extent' FROM amatl_catalog.datasets WHERE id = $1";
     let extent: Option<serde_json::Value> = sqlx::query_scalar(sql)
         .bind(id)
         .fetch_one(&mut *tx)
@@ -59,12 +59,12 @@ async fn tilejson_doc(address: SocketAddr, target: &str, headers: &str) -> serde
 async fn server() -> (SocketAddr, Database) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
     config.allowed_schemas = vec!["tiles_test".into()];
-    config.public_url = Some("https://atlas.example.test/base".into());
+    config.public_url = Some("https://amatl.example.test/base".into());
     migrate(&config).await.unwrap();
     let db = Database::open(&config).await.unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
@@ -78,7 +78,7 @@ async fn server() -> (SocketAddr, Database) {
         "CREATE TABLE tiles_test.empty(id integer PRIMARY KEY, name text, rank int4, geom geometry(Point,4326))",
         "CREATE TABLE tiles_test.doomed AS TABLE tiles_test.points",
         "ALTER TABLE tiles_test.doomed ADD PRIMARY KEY (id)",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'tiles_test' OR id LIKE 'tiles\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'tiles_test' OR id LIKE 'tiles\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -103,8 +103,8 @@ async fn server() -> (SocketAddr, Database) {
     service.create(polar.as_bytes()).await.unwrap();
     let verifier = Verifier::new(
         include_bytes!("fixtures/jwt-test-public.pem"),
-        "atlas-test",
-        "atlas",
+        "amatl-test",
+        "amatl",
     )
     .unwrap();
     let app = router(service).layer(axum::middleware::from_fn_with_state(
@@ -193,7 +193,7 @@ async fn vector_tiles_over_real_http() {
         "{head}"
     );
     let doc: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let url = "https://atlas.example.test/base/api/v1/datasets/tiles_public/tiles/{z}/{x}/{y}.mvt";
+    let url = "https://amatl.example.test/base/api/v1/datasets/tiles_public/tiles/{z}/{x}/{y}.mvt";
     assert_eq!(
         (doc["tilejson"].as_str(), doc["tiles"][0].as_str()),
         (Some("3.0.0"), Some(url))
@@ -239,7 +239,7 @@ async fn vector_tiles_over_real_http() {
     );
     // The template, filled with z/x/y, serves the same features as the tile route.
     let concrete = template
-        .strip_prefix("https://atlas.example.test/base")
+        .strip_prefix("https://amatl.example.test/base")
         .unwrap()
         .replace("{z}/{x}/{y}", "4/8/7");
     let (status, head, via_template) = get(a, &concrete, "").await;
@@ -302,15 +302,15 @@ async fn vector_tiles_over_real_http() {
     assert_eq!(get(a, &private, "").await.0, "404");
     assert_eq!(get(a, &private, &viewer).await.0, "200");
     for url in [
-        "ftp://atlas.test",
-        "https://atlas.test/",
-        "https://atlas.test?x",
+        "ftp://amatl.test",
+        "https://amatl.test/",
+        "https://amatl.test?x",
         "https://a test",
     ] {
         let text = format!("public_url = '{url}'");
         assert!(Config::parse(&text, None, None).is_err(), "{url}");
     }
-    assert!(Config::parse("public_url = 'http://localhost:8080/atlas'", None, None).is_ok());
+    assert!(Config::parse("public_url = 'http://localhost:8080/amatl'", None, None).is_ok());
 
     // TileJSON never advertises bounds: the stored extent is an estimate that may hide features.
     assert!(stored_extent(&db, "tiles_public").await.is_array());

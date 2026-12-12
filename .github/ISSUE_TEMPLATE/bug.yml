@@ -8,16 +8,16 @@ body:
     attributes:
       label: Componente
       options:
-        - core
-        - postgis
-        - layers
-        - wfs
-        - wms
-        - styles
-        - rendering
-        - exports
         - api
-        - integration
+        - auth
+        - catalog
+        - config
+        - domain
+        - exports
+        - migrations
+        - postgis
+        - query
+        - services
         - ci
         - "no lo sé"
     validations:
@@ -53,6 +53,6 @@ body:
     id: versions
     attributes:
       label: Versiones
-      placeholder: "atlas-geo 0.1.0 · Python 3.11 · PostGIS 3.4"
+      placeholder: "amatl 0.1.0 (commit) · PostGIS 3.4 · PostgreSQL 16"
     validations:
       required: true

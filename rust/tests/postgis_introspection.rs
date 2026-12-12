@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::Config,
     domain::{Dataset, Error, Metadata},
     postgis::{connection::Database, introspection::inspect},
@@ -9,7 +9,7 @@ use atlas::{
 async fn real_relations_geometry_identifiers_and_properties() {
     let config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -122,7 +122,7 @@ async fn inspect_relation(db: &Database, config: &Config, table: &str) -> Result
 async fn geometry_without_typmod_requires_single_type_and_srid() {
     let mut config = Config::parse(
         "[limits]\nquery_seconds=1",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -280,7 +280,7 @@ async fn execute_all(db: &Database, statements: &[&str]) {
 async fn only_builtin_base_types_and_extension_geometry_are_accepted() {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -370,11 +370,11 @@ async fn only_builtin_base_types_and_extension_geometry_are_accepted() {
 
 #[tokio::test]
 async fn publication_requires_select_on_every_published_column() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let mut admin_config = Config::parse("", Some(dsn.clone()), None).unwrap();
     admin_config.allowed_schemas = vec!["introspection_privileges".into()];
     let admin = Database::open(&admin_config).await.unwrap();
-    let role = "atlas_introspection_reader";
+    let role = "amatl_introspection_reader";
     let table = |name: &str| {
         format!(
             "CREATE TABLE introspection_privileges.{name}(id integer PRIMARY KEY, geom geometry(Point,4326), nombre text, secreto text, payload jsonb)"
@@ -507,7 +507,7 @@ fn assert_covers(extent: Option<[f64; 4]>, inner: [f64; 4], slack: f64, label: &
 async fn extent_is_a_clamped_epsg4326_snapshot_of_the_published_geometry() {
     let mut config = Config::parse(
         "[limits]\nquery_seconds=1",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -658,7 +658,7 @@ async fn unique_index_on_materialized_view_avoids_the_full_uniqueness_scan() {
     let mut config = Config::parse(
         // One reserved connection: pool_max - data_operations = 1.
         "[limits]\npool_min=1\npool_max=2\ndata_operations=1\nexport_operations=1",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();

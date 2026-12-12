@@ -2,5 +2,5 @@
 /.github/ @zamax14
 /pyproject.toml @zamax14
 /SECURITY.md @zamax14
-/src/atlas/layers/permissions.py @zamax14
-/src/atlas/postgis/ @zamax14
+/rust/src/auth/ @zamax14
+/rust/src/postgis/ @zamax14

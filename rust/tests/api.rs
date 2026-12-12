@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::{failure, log},
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -152,7 +152,7 @@ fn fixed(body: &str) -> String {
 }
 
 async fn server() -> SocketAddr {
-    let url = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let url = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let mut config = Config::parse("", Some(url), None).unwrap();
     config.allowed_schemas = vec!["api_hints".into()];
     migrate(&config).await.unwrap();
@@ -163,7 +163,7 @@ async fn server() -> SocketAddr {
         "CREATE SCHEMA api_hints",
         "CREATE TABLE api_hints.places(id integer PRIMARY KEY, name text, rank int4, geom geometry(Point,4326))",
         "INSERT INTO api_hints.places SELECT n, 'p' || n, n % 3, ST_SetSRID(ST_Point(n, n), 4326) FROM generate_series(1, 9) AS n",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'api_hints' OR id LIKE 'hints\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'api_hints' OR id LIKE 'hints\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -172,12 +172,12 @@ async fn server() -> SocketAddr {
     let body = r#"{"id":"hints_places","title":"T","source":{"schema":"api_hints","table":"places"},"properties":["name","rank"],"access":{"public":true,"public_download":true}}"#;
     service.create(body.as_bytes()).await.unwrap();
     let key = include_bytes!("fixtures/jwt-test-public.pem");
-    let verifier = Verifier::new(key, "atlas-test", "atlas").unwrap();
-    let app = atlas::api::features::router(service.clone())
-        .merge(atlas::api::export::router(service.clone()))
-        .merge(atlas::api::tiles::router(service.clone()))
-        .merge(atlas::api::datasets::router(service.clone()))
-        .merge(atlas::api::admin::router(service, 1024))
+    let verifier = Verifier::new(key, "amatl-test", "amatl").unwrap();
+    let app = amatl::api::features::router(service.clone())
+        .merge(amatl::api::export::router(service.clone()))
+        .merge(amatl::api::tiles::router(service.clone()))
+        .merge(amatl::api::datasets::router(service.clone()))
+        .merge(amatl::api::admin::router(service, 1024))
         .layer(axum::middleware::from_fn_with_state(
             Arc::new(Some(verifier)),
             authenticate,
@@ -283,7 +283,7 @@ async fn bbox_rejections(a: SocketAddr) {
 }
 
 fn bearer(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+    let claims = serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": get_current_timestamp() + 3600, "roles": roles});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
@@ -311,7 +311,7 @@ fn routes() -> [(String, bool, &'static str); 8] {
 /// GETs `path?query` and asserts the status and, for errors, the published code.
 async fn expect_query(a: SocketAddr, path: &str, admin: bool, query: &str, want: (&str, &str)) {
     let headers = if admin {
-        bearer(&["atlas-admin"])
+        bearer(&["amatl-admin"])
     } else {
         String::new()
     };
@@ -350,7 +350,7 @@ async fn query_values_are_decoded(a: SocketAddr) {
         ("/api/v1/datasets", String::new(), "datasets"),
         (
             "/api/v1/admin/datasets",
-            bearer(&["atlas-admin"]),
+            bearer(&["amatl-admin"]),
             "publications",
         ),
     ] {

@@ -38,7 +38,7 @@ pub async fn tile(
     if unique.len() != names.len() || names.iter().any(|name| !published.contains(name)) {
         return Err(Error::InvalidRequest);
     }
-    let mut geom = String::from("__atlas_geom");
+    let mut geom = String::from("__amatl_geom");
     while published.contains(&geom.as_str()) {
         geom.push('_');
     }

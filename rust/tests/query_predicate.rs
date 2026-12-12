@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::Limits,
     domain::Error,
     query::predicate::{Comparison, Predicate, Scalar, Spatial, parse},
