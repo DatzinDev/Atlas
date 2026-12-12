@@ -52,6 +52,17 @@ import logo from '../assets/logo.svg';
 			</label>
 			<a class="btn" id="download" download>Download GeoJSON</a>
 		</details>
+		<details open>
+			<summary>Jalisco <small>IIEG layers, heavy on purpose</small></summary>
+			<label class="row"><input type="checkbox" id="lyr-denue" /> Businesses (DENUE) <small>403,409 points</small></label>
+			<label class="row"><input type="checkbox" id="lyr-agua" /> Water bodies <small>52,031 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-vias" /> Highways and roads <small>13,902 lines</small></label>
+			<label class="field">Businesses in sector
+				<select id="sector"><option value="">All sectors (zoom 12+)</option></select>
+			</label>
+			<p class="hint">Stored in EPSG:6368 (UTM 13N); Amatl reprojects in PostGIS for every tile and query.</p>
+			<button class="btn ghost" id="go-gdl" type="button">Go to Guadalajara</button>
+		</details>
 	</aside>
 
 	<aside class="panel right">
@@ -61,8 +72,6 @@ import logo from '../assets/logo.svg';
 			<ol id="log"></ol>
 		</details>
 	</aside>
-
-	<div id="info" class="panel info" hidden></div>
 
 	<script>
 		import { Map as MLMap, Popup, setWorkerUrl, type MapGeoJSONFeature } from 'maplibre-gl';
@@ -93,10 +102,11 @@ import logo from '../assets/logo.svg';
 
 		const map = new MLMap({
 			container: 'map',
+			hash: true,
 			style: 'https://tiles.openfreemap.org/styles/positron',
 			bounds: [[-118.5, 14.3], [-86.7, 32.8]],
 			fitBoundsOptions: { padding: { left: 320, right: 340, top: 20, bottom: 20 } },
-			attributionControl: { compact: true, customAttribution: 'Data: INEGI 2020 via CONABIO' },
+			attributionControl: { compact: true, customAttribution: 'Data: INEGI 2020 via CONABIO; Jalisco layers: IIEG' },
 		});
 		let baseLayers: string[] = [];
 		let munTiles = '';
@@ -111,7 +121,7 @@ import logo from '../assets/logo.svg';
 			munTiles = mun.tiles[0];
 			map.addSource('mun', { type: 'vector', tiles: [munTiles], minzoom: mun.minzoom, maxzoom: mun.maxzoom });
 			map.addSource('est', { type: 'vector', tiles: est.tiles, minzoom: est.minzoom, maxzoom: est.maxzoom });
-			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios', paint: { 'fill-opacity': ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72] } }, firstLabel);
+			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios', paint: { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72], 11, ['case', ['boolean', ['feature-state', 'hover'], false], 0.3, 0.12]] } }, firstLabel);
 			map.addLayer({ id: 'mun-line', type: 'line', source: 'mun', 'source-layer': 'municipios', paint: { 'line-color': '#fbf7f1', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.2, 9, 1] } }, firstLabel);
 			map.addLayer({ id: 'est-line', type: 'line', source: 'est', 'source-layer': 'estados', paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 9, 2] } });
 			map.addLayer({ id: 'est-label', type: 'symbol', source: 'est', 'source-layer': 'estados', minzoom: 4.5, layout: { 'text-field': ['get', 'nombre'], 'text-font': ['Noto Sans Bold'], 'text-size': 12 }, paint: { 'text-color': '#161412', 'text-halo-color': '#fbf7f1', 'text-halo-width': 1.5 } });
@@ -119,6 +129,7 @@ import logo from '../assets/logo.svg';
 			record('GET', munTiles, 'vector tiles, one request per tile');
 			fillStates();
 			wire();
+			addJalisco(firstLabel);
 		});
 
 		// Choropleth by state (categorical, logo tones) or by area (four classes).
@@ -130,6 +141,72 @@ import logo from '../assets/logo.svg';
 			$('legend').innerHTML = byArea
 				? ['< 250', '250–1,000', '1,000–5,000', '> 5,000 km²'].map((t, i) => `<span><i style="background:${TONES[3 - i]}"></i>${t}</span>`).join('')
 				: '<span>Neighbouring states use different tones of the logo palette.</span>';
+		}
+
+
+		// Jalisco layers from IIEG, kept in their native EPSG:6368. Invisible layers fetch no tiles.
+		const SECTORS: [string, string][] = [
+			['Comercio al por menor', '#b3261e'], ['Otros servicios excepto actividades gubernamentales', '#6a625b'],
+			['Servicios de alojamiento temporal y de preparación de alimentos y bebidas', '#e08a1e'], ['Industrias manufactureras', '#3b5ba5'],
+			['Servicios de salud y de asistencia social', '#2a8c6a'], ['Comercio al por mayor', '#8e3b8f'], ['Servicios educativos', '#c9a227'],
+		];
+		let denueTiles = '';
+		async function addJalisco(firstLabel?: string) {
+			const [denue, agua, carr, cam] = await Promise.all(['denue', 'cuerpos_agua', 'carreteras', 'caminos'].map((d) => fetch(`${API}/${d}/tilejson.json`).then((r) => r.json())));
+			denueTiles = denue.tiles[0];
+			const src = (id: string, tj: any) => map.addSource(id, { type: 'vector', tiles: tj.tiles, minzoom: tj.minzoom, maxzoom: tj.maxzoom });
+			src('agua', agua); src('carr', carr); src('cam', cam);
+			map.addSource('denue', { type: 'vector', tiles: [`${denueTiles}?properties=sector_economico`], maxzoom: denue.maxzoom });
+			const hidden = { visibility: 'none' as const };
+			map.addLayer({ id: 'agua', type: 'fill', source: 'agua', 'source-layer': 'cuerpos_agua', layout: hidden, paint: { 'fill-color': '#4a90c2', 'fill-opacity': 0.8 } }, firstLabel);
+			map.addLayer({ id: 'cam', type: 'line', source: 'cam', 'source-layer': 'caminos', layout: hidden, paint: { 'line-color': '#8a7f74', 'line-width': 0.6 } }, firstLabel);
+			map.addLayer({ id: 'carr', type: 'line', source: 'carr', 'source-layer': 'carreteras', layout: hidden, paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 2.5] } }, firstLabel);
+			map.addLayer({ id: 'denue', type: 'circle', source: 'denue', 'source-layer': 'denue', minzoom: 12, layout: hidden, paint: {
+				'circle-radius': ['interpolate', ['linear'], ['zoom'], 7, 1, 12, 2, 16, 5],
+				'circle-color': ['match', ['get', 'sector_economico'], ...SECTORS.flat(), '#9c938a'],
+				'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0, 15, 0.8] } });
+			const sel = $<HTMLSelectElement>('sector');
+			sel.append(...SECTORS.map(([name, color]) => Object.assign(new Option(name.length > 42 ? name.slice(0, 40) + '…' : name, name), { style: `color:${color}` })));
+			sel.addEventListener('change', () => {
+				const f = sel.value ? `&filter=${encodeURIComponent(JSON.stringify({ op: 'eq', field: 'sector_economico', value: sel.value }))}` : '';
+				const tiles = `${denueTiles}?properties=sector_economico${f}`;
+				(map.getSource('denue') as any).setTiles([tiles]);
+				// ponytail: one sector fits Amatl's per-tile candidate limit from z7; all 403k points only from z12
+				map.setLayerZoomRange('denue', sel.value ? 7 : 12, 24);
+				if (!(document.getElementById('lyr-denue') as HTMLInputElement).checked) $('lyr-denue').click();
+				record('GET', tiles, sel.value ? 'tiles filtered by sector on the server' : 'all businesses, from zoom 12');
+			});
+			const toggle = (id: string, layers: string[], tj: any, name: string) => $(id).addEventListener('change', (e) => {
+				const on = (e.target as HTMLInputElement).checked;
+				for (const l of layers) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
+				if (on) record('GET', tj.tiles[0], `${name}, EPSG:6368 reprojected in PostGIS`);
+			});
+			toggle('lyr-denue', ['denue'], denue, 'DENUE tiles');
+			toggle('lyr-agua', ['agua'], agua, 'water bodies tiles');
+			toggle('lyr-vias', ['carr', 'cam'], carr, 'highway tiles');
+			$('go-gdl').addEventListener('click', () => {
+				if (!(document.getElementById('lyr-denue') as HTMLInputElement).checked) $('lyr-denue').click();
+				map.flyTo({ center: [-103.35, 20.675], zoom: 13.5 });
+			});
+			// Shareable views: ?layers=denue,agua,vias&sector=... plus the #zoom/lat/lng hash.
+			const qs = new URLSearchParams(location.search);
+			if (qs.get('sector')) { sel.value = qs.get('sector')!; sel.dispatchEvent(new Event('change')); }
+			for (const l of qs.get('layers')?.split(',') ?? []) { const box = document.getElementById(`lyr-${l}`) as HTMLInputElement | null; if (box && !box.checked) box.click(); }
+			map.on('mouseenter', 'denue', () => (map.getCanvas().style.cursor = 'pointer'));
+			map.on('mouseleave', 'denue', () => (map.getCanvas().style.cursor = ''));
+			map.on('click', 'denue', async (e) => {
+				const d = 0.0002, { lng, lat } = e.lngLat;
+				const fc = await get(`${API}/denue/items?bbox=${[lng - d, lat - d, lng + d, lat + d].map((v) => v.toFixed(5))}&limit=5&properties=unidad_economica,actividad_economica,rango_personal_ocupado`, 'bbox query around the click');
+				if (!fc.features?.length) return;
+				const box = document.createElement('div');
+				box.className = 'pop';
+				for (const f of fc.features) {
+					const b = document.createElement('b'), span = document.createElement('span'), small = document.createElement('small');
+					b.textContent = f.properties.unidad_economica; span.textContent = f.properties.actividad_economica; small.textContent = f.properties.rango_personal_ocupado;
+					box.append(b, span, small);
+				}
+				new Popup({ maxWidth: '280px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+			});
 		}
 
 		let states: { id: number; nombre: string; bounds: [number, number, number, number] }[] = [];
@@ -191,7 +268,7 @@ import logo from '../assets/logo.svg';
 
 			map.on('click', 'mun-fill', async (e) => {
 				const clave = e.features?.[0]?.properties.clave;
-				if (!clave) return;
+				if (!clave || (map.getLayer('denue') && map.queryRenderedFeatures(e.point, { layers: ['denue'] }).length)) return;
 				const filter = encodeURIComponent(JSON.stringify({ op: 'eq', field: 'clave', value: clave }));
 				const fc = await get(`${API}/municipios/items?filter=${filter}&properties=nombre,estado,area_km2,clave`, 'GeoJSON query for the clicked feature');
 				const p = fc.features?.[0]?.properties;
@@ -231,6 +308,9 @@ import logo from '../assets/logo.svg';
 		.legend i { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px; margin-right: 0.4rem; vertical-align: -2px; }
 		.btn { display: block; text-align: center; margin-top: 0.6rem; padding: 0.55rem; border-radius: 999px; background: var(--red); color: #fff; text-decoration: none; font-weight: 600; }
 		.btn:hover, .btn:focus-visible { background: #7a1712; }
+		.btn.ghost { width: 100%; border: 1px solid var(--red); background: transparent; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; }
+		.btn.ghost:hover, .btn.ghost:focus-visible { background: #f7d9d4; }
+		.pop small { display: block; color: #6a625b; margin-bottom: 0.4rem; }
 		.hint { margin: 0 0 0.5rem; font-size: 0.8rem; color: #6a625b; }
 		#log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
 		#log li { display: grid; gap: 0.1rem; }
