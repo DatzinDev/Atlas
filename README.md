@@ -1,4 +1,4 @@
-# Amatl
+# <img src="docs/assets/amatl-tonal.svg" alt="" height="40" align="top"> Amatl
 
 [![CI](https://github.com/DatzinDev/Atlas/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/DatzinDev/Atlas/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
