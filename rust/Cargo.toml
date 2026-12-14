@@ -17,4 +17,5 @@ http-body-util = "0.1"
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "ring", "webpki-tokio"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "http1", "tokio"] }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt-multi-thread", "net", "signal"] }
+tempfile = { version = "=3.27.0", default-features = false, features = ["getrandom"] }
 tower-http = { version = "0.6", default-features = false, features = ["cors"] }

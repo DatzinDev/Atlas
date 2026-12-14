@@ -233,3 +233,27 @@ fn cors_origins_are_disabled_by_default_and_strictly_validated() {
         assert!(cors(&invalid).is_err(), "{invalid}");
     }
 }
+
+#[test]
+fn export_temp_dir_is_absolute_and_optional() {
+    let config = Config::parse("", None, None).unwrap();
+    assert!(config.export.temp_dir.is_none());
+    assert_eq!(
+        config.export.temp_dir(),
+        std::env::temp_dir().join("atlas-export")
+    );
+    let config = Config::parse("[export]\ntemp_dir='/srv/atlas/tmp'", None, None).unwrap();
+    assert_eq!(
+        config.export.temp_dir(),
+        std::path::Path::new("/srv/atlas/tmp")
+    );
+    assert!(Config::parse("[export]", None, None).is_ok());
+    for text in [
+        "[export]\ntemp_dir=''",
+        "[export]\ntemp_dir='relative/tmp'",
+        "[export]\ntemp_dir=1",
+        "[export]\nextra=1",
+    ] {
+        assert!(Config::parse(text, None, None).is_err(), "{text}");
+    }
+}

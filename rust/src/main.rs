@@ -71,6 +71,10 @@ async fn serve(config: Config) -> Result<(), &'static str> {
     if config.database_url.is_none() {
         return Err("database url required");
     }
+    config.export.prepare().map_err(|_| {
+        eprintln!("{{\"event\":\"export_temp_dir_invalid\"}}");
+        "invalid export temp dir"
+    })?;
     let verifier = match &config.auth {
         Some(auth) => Some(
             auth.verifier()

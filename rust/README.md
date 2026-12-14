@@ -109,6 +109,9 @@ roles_claim = "roles"     # ruta con puntos, p. ej. "realm_access.roles"
 
 [cors]
 allowed_origins = []      # vacío: sin CORS; ["*"] o hasta 100 "http(s)://host[:puerto]"
+
+[export]
+# temp_dir = "/var/lib/atlas/export"  # absoluto; por defecto <TMPDIR>/atlas-export
 ```
 
 Salvo `pool_min`, `max_offset`, `tile_zoom` y `tile_buffer`, los límites deben ser mayores que 0.
@@ -118,6 +121,11 @@ arrancar, o con el JWKS del proveedor OIDC. `jwks_url` es HTTPS y sin discovery;
 traer `kid`. Las claves se renuevan al ver un `kid` desconocido (como máximo una vez por minuto) y
 tras 1 h; si el proveedor cae se conservan hasta 24 h y después todo token es 401. El arranque
 falla si la primera descarga no da una clave válida. `/ready` no depende del proveedor.
+
+`serve` prepara `[export] temp_dir` antes de abrir la base: si falta lo crea con modo 0700 (sin
+crear padres); si existe, debe ser un directorio real, no un enlace, del usuario del proceso y sin
+permisos de grupo ni otros. Es el directorio de todos los temporales del proceso; Atlas no borra
+nada en él. `migrate` no lo usa.
 
 ## Publicar una capa
 
@@ -169,6 +177,7 @@ Una línea JSON por evento en stderr; nunca cabeceras, cuerpos, tokens, SQL ni D
 |---|---|
 | `listening` | Puerto abierto, con `address` efectiva |
 | `startup_failed` | Configuración, clave o DSN inválidos; sale con código no cero |
+| `export_temp_dir_invalid` | `[export] temp_dir` no se pudo crear o no es seguro; le sigue `startup_failed` |
 | `public_url_missing` | Al arrancar sin `public_url` (TileJSON usa rutas `/api/v1/...`) |
 | `request` | Cada petición: `request_id`, `method`, `path` sin query, `status`, `duration_ms` y `code` si es error |
 | `auth_failed` | Cada 401, con `request_id` y `reason` estable |
