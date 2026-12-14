@@ -214,6 +214,68 @@ impl Cors {
     }
 }
 
+#[derive(Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Export {
+    /// Absolute; `None` means `<std::env::temp_dir()>/atlas-export`, which must be absolute too.
+    pub temp_dir: Option<PathBuf>,
+}
+
+impl Export {
+    pub fn temp_dir(&self) -> PathBuf {
+        self.temp_dir
+            .clone()
+            .unwrap_or_else(|| std::env::temp_dir().join("atlas-export"))
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if !self.temp_dir().is_absolute() {
+            return Err(Error::InvalidRequest);
+        }
+        Ok(())
+    }
+
+    /// Creates the directory 0700 if missing, otherwise requires a real directory owned by this
+    /// process without group or other bits, then makes it the process-wide `tempfile` directory.
+    pub fn prepare(&self) -> Result<(), Error> {
+        let dir = self.temp_dir();
+        let invalid = |_| Error::InvalidRequest;
+        if let Err(error) = std::fs::symlink_metadata(&dir) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(Error::InvalidRequest);
+            }
+            let mut builder = std::fs::DirBuilder::new();
+            #[cfg(unix)]
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            // A concurrent start may win the race; the checks below decide either way.
+            match builder.create(&dir) {
+                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(Error::InvalidRequest);
+                }
+                _ => {}
+            }
+        }
+        let meta = std::fs::symlink_metadata(&dir).map_err(invalid)?;
+        if !meta.is_dir() {
+            return Err(Error::InvalidRequest);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, PermissionsExt};
+            // An unlinked probe file is owned by the effective user without needing libc.
+            let probe = tempfile::tempfile_in(&dir).and_then(|file| file.metadata());
+            let owner = probe.map_err(invalid)?.uid();
+            if meta.uid() != owner || meta.permissions().mode() & 0o077 != 0 {
+                return Err(Error::InvalidRequest);
+            }
+        }
+        match tempfile::env::override_temp_dir(&dir) {
+            Err(previous) if previous != dir => Err(Error::InvalidRequest),
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
@@ -224,6 +286,7 @@ pub struct Config {
     pub public_url: Option<String>,
     pub limits: Limits,
     pub cors: Cors,
+    pub export: Export,
 }
 
 impl Default for Config {
@@ -236,6 +299,7 @@ impl Default for Config {
             public_url: None,
             limits: Limits::default(),
             cors: Cors::default(),
+            export: Export::default(),
         }
     }
 }
@@ -260,6 +324,7 @@ impl Config {
     pub fn validate(&self) -> Result<(), Error> {
         self.limits.validate()?;
         self.cors.validate()?;
+        self.export.validate()?;
         if let Some(auth) = &self.auth {
             auth.validate()?;
         }

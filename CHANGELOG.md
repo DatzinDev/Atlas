@@ -9,6 +9,10 @@ listed here; see [docs/changelog.md](docs/changelog.md) for when and how to upda
 
 ## Unreleased
 
+### Features
+
+* **config:** validate a private export temp directory at startup ([ff97963](https://github.com/DatzinDev/Atlas/commit/ff97963))
+
 ### Bug Fixes
 
 * **catalog:** return null extent without rows and limit it to filtered rows ([66d354d](https://github.com/DatzinDev/Atlas/commit/66d354d))
