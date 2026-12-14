@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     api::datasets::router,
     auth::{http::authenticate, jwt::Verifier},
     config::Config,
@@ -16,7 +16,7 @@ use std::{
 };
 
 fn bearer(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+    let claims = serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": get_current_timestamp() + 3600, "roles": roles});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
@@ -59,7 +59,7 @@ async fn page(a: SocketAddr, query: &str, headers: &str) -> (String, bool) {
 async fn server() -> (SocketAddr, Publications) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -71,7 +71,7 @@ async fn server() -> (SocketAddr, Publications) {
         "DROP SCHEMA IF EXISTS discovery_test CASCADE",
         "CREATE SCHEMA discovery_test",
         "CREATE TABLE discovery_test.places(id integer PRIMARY KEY, name text, geom geometry(Point,4326)) WITH (autovacuum_enabled=false)",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'discovery_test' OR id LIKE 'disc\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'discovery_test' OR id LIKE 'disc\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -96,14 +96,14 @@ async fn server() -> (SocketAddr, Publications) {
         );
         service.create(body.as_bytes()).await.unwrap();
     }
-    let broken = r#"INSERT INTO atlas_catalog.datasets(id, config, metadata) SELECT 'disc_e_broken', jsonb_set(jsonb_set(config, '{id}', '"disc_e_broken"'), '{source,schema}', '"elsewhere"'), metadata FROM atlas_catalog.datasets WHERE id = 'disc_a_public'"#;
+    let broken = r#"INSERT INTO amatl_catalog.datasets(id, config, metadata) SELECT 'disc_e_broken', jsonb_set(jsonb_set(config, '{id}', '"disc_e_broken"'), '{source,schema}', '"elsewhere"'), metadata FROM amatl_catalog.datasets WHERE id = 'disc_a_public'"#;
     let mut tx = db.begin_catalog().await.unwrap();
     sqlx::query(broken).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let verifier = Verifier::new(
         include_bytes!("fixtures/jwt-test-public.pem"),
-        "atlas-test",
-        "atlas",
+        "amatl-test",
+        "amatl",
     )
     .unwrap();
     let app = router(service.clone()).layer(axum::middleware::from_fn_with_state(
@@ -120,7 +120,7 @@ async fn server() -> (SocketAddr, Publications) {
 #[tokio::test]
 async fn discovery_lists_only_authorized_datasets_over_real_http() {
     let (a, service) = server().await;
-    let (viewer, admin) = (bearer(&["viewer"]), bearer(&["atlas-admin"]));
+    let (viewer, admin) = (bearer(&["viewer"]), bearer(&["amatl-admin"]));
     let all = "disc_a_public,disc_b_view,disc_c_query";
     assert_eq!(page(a, "", "").await, ("disc_a_public".into(), false));
     assert_eq!(
@@ -190,7 +190,7 @@ async fn discovery_lists_only_authorized_datasets_over_real_http() {
     // New rows do not move the published snapshot; a PATCH refreshes it.
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").unwrap()),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").unwrap()),
         None,
     )
     .unwrap();
@@ -261,11 +261,11 @@ async fn discovery_scales_past_one_batch(a: SocketAddr, config: &Config) {
     let id = "format('disc_s_%s', lpad(g::text, 3, '0'))";
     let access = r#"CASE g % 6 WHEN 0 THEN '{"public":true}' WHEN 1 THEN '{"view_roles":["viewer"]}' WHEN 2 THEN '{"view_roles":["other"]}' WHEN 3 THEN '{"public":true}' WHEN 4 THEN '{"view_roles":["viewer"]}' ELSE '{"view_roles":[]}' END::jsonb"#;
     let row = |g: u32, set: &str| {
-        format!("UPDATE atlas_catalog.datasets SET config = {set} WHERE id = 'disc_s_{g:03}'")
+        format!("UPDATE amatl_catalog.datasets SET config = {set} WHERE id = 'disc_s_{g:03}'")
     };
     let statements = [
-        format!("INSERT INTO atlas_catalog.datasets(id, config, metadata) SELECT {id}, jsonb_set(jsonb_set(jsonb_set(d.config, '{{id}}', to_jsonb({id})), '{{access}}', {access}), '{{enabled}}', to_jsonb(g % 6 NOT IN (3, 4))), d.metadata FROM atlas_catalog.datasets d, generate_series(0, 299) g WHERE d.id = 'disc_a_public'"),
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'disc\\_%' AND id NOT LIKE 'disc\\_s\\_%'".into(),
+        format!("INSERT INTO amatl_catalog.datasets(id, config, metadata) SELECT {id}, jsonb_set(jsonb_set(jsonb_set(d.config, '{{id}}', to_jsonb({id})), '{{access}}', {access}), '{{enabled}}', to_jsonb(g % 6 NOT IN (3, 4))), d.metadata FROM amatl_catalog.datasets d, generate_series(0, 299) g WHERE d.id = 'disc_a_public'"),
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'disc\\_%' AND id NOT LIKE 'disc\\_s\\_%'".into(),
         // `?|` matches a scalar string or an object key: SQL keeps them, decode drops them.
         row(7, r#"jsonb_set(config, '{access,view_roles}', '"viewer"')"#),
         row(13, r#"jsonb_set(config, '{access,view_roles}', '{"viewer":1}')"#),
@@ -325,7 +325,7 @@ async fn discovery_scales_past_one_batch(a: SocketAddr, config: &Config) {
     }
 
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("DELETE FROM atlas_catalog.datasets WHERE id LIKE 'disc\\_%'")
+    sqlx::query("DELETE FROM amatl_catalog.datasets WHERE id LIKE 'disc\\_%'")
         .execute(&mut *tx)
         .await
         .unwrap();

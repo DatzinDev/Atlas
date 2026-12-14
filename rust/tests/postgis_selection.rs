@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::{Config, Limits},
     domain::{Dataset, Error, Metadata},
     postgis::{connection::Database, introspection::inspect, selection::prepare},
@@ -13,7 +13,7 @@ async fn fixed_user_and_bbox_cannot_widen_each_other() {
     let p = |text: &str| -> Predicate { parse(text, &Limits::default()).unwrap() };
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -156,7 +156,7 @@ async fn each_geometry_stays_bound_to_its_own_node() {
     let p = |text: &str| -> Predicate { parse(text, &Limits::default()).unwrap() };
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("disposable PostGIS required")),
         None,
     )
     .unwrap();

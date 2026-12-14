@@ -1,7 +1,7 @@
 #![cfg(unix)]
-//! `docs/rust/openapi.yaml` checked against the real `atlas serve` binary and PostGIS.
+//! `docs/rust/openapi.yaml` checked against the real `amatl serve` binary and PostGIS.
 
-use atlas::{config::Config, postgis::connection::Database};
+use amatl::{config::Config, postgis::connection::Database};
 use std::{
     collections::BTreeSet,
     io::{BufRead, BufReader, Read, Write},
@@ -97,10 +97,10 @@ struct Server(Child, String);
 
 impl Server {
     fn start(config: &str, dsn: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", config, "--listen", "127.0.0.1:0"])
-            .env("ATLAS_DATABASE_URL", dsn)
-            .env_remove("ATLAS_LISTEN")
+            .env("AMATL_DATABASE_URL", dsn)
+            .env_remove("AMATL_LISTEN")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -144,8 +144,8 @@ impl Drop for Server {
 
 fn admin() -> String {
     use jsonwebtoken::{Algorithm, EncodingKey, Header, encode, get_current_timestamp};
-    let claims = serde_json::json!({"sub":"openapi","iss":"atlas-test","aud":"atlas",
-        "exp":get_current_timestamp()+60,"roles":["atlas-admin"]});
+    let claims = serde_json::json!({"sub":"openapi","iss":"amatl-test","aud":"amatl",
+        "exp":get_current_timestamp()+60,"roles":["amatl-admin"]});
     let key = EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem")).unwrap();
     let token = encode(&Header::new(Algorithm::RS256), &claims, &key).unwrap();
     format!("Authorization: Bearer {token}\r\n")
@@ -168,7 +168,7 @@ fn concrete(path: &str) -> String {
 
 #[tokio::test]
 async fn openapi_matches_the_running_server() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let c = Config::parse("", Some(dsn.clone()), None).unwrap();
     let db = Database::open(&c).await.unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
@@ -182,12 +182,12 @@ async fn openapi_matches_the_running_server() {
     }
     tx.commit().await.unwrap();
     db.close().await;
-    let file = std::env::temp_dir().join(format!("atlas-openapi-{}.toml", std::process::id()));
-    std::fs::write(&file, "allowed_schemas = ['openapi_test']\n[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='atlas-test'\naudience='atlas'\n").unwrap();
+    let file = std::env::temp_dir().join(format!("amatl-openapi-{}.toml", std::process::id()));
+    std::fs::write(&file, "allowed_schemas = ['openapi_test']\n[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='amatl-test'\naudience='amatl'\n").unwrap();
     let path = file.to_str().unwrap();
-    let migrated = Command::new(env!("CARGO_BIN_EXE_atlas"))
+    let migrated = Command::new(env!("CARGO_BIN_EXE_amatl"))
         .args(["migrate", "--config", path])
-        .env("ATLAS_DATABASE_URL", &dsn)
+        .env("AMATL_DATABASE_URL", &dsn)
         .output()
         .unwrap();
     assert!(migrated.status.success());

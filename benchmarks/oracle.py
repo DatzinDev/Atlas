@@ -1,6 +1,6 @@
 """Expected bodies for #231 built from PostGIS alone, never from an engine response.
 
-ATLAS_BENCH_DATABASE_URL=postgresql://... python3 -m benchmarks.oracle --engine rust \
+AMATL_BENCH_DATABASE_URL=postgresql://... python3 -m benchmarks.oracle --engine rust \
   --case geojson-query --layer polygons --query query.json --output expected.json
 """
 
@@ -88,11 +88,11 @@ def main(argv=None):
         "--case", required=True, choices=("geojson-page", "geojson-query", "export", "mvt-tile")
     )
     parser.add_argument("--layer", required=True, choices=("points", "lines", "polygons"))
-    parser.add_argument("--query", type=Path, help="Atlas Query JSON")
+    parser.add_argument("--query", type=Path, help="Amatl Query JSON")
     parser.add_argument("--tile", help="z/x/y")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
-    with psycopg.connect(os.environ["ATLAS_BENCH_DATABASE_URL"]) as conn:
+    with psycopg.connect(os.environ["AMATL_BENCH_DATABASE_URL"]) as conn:
         if args.case == "mvt-tile":
             z, x, y = (int(v) for v in args.tile.split("/"))
             body = bytes(tile(conn, args.engine, args.layer, z, x, y))

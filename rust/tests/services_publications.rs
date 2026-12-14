@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::Config,
     config::Limits,
     domain::{Error, Principal, Query},
@@ -13,7 +13,7 @@ const ROADS: &str = r#"{"id":"svc_roads","title":"Roads","source":{"schema":"pub
 async fn setup() -> (Database, Publications) {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -27,7 +27,7 @@ async fn setup() -> (Database, Publications) {
         "CREATE TABLE publication_test.roads(id integer PRIMARY KEY, name text, lanes int2, geom geometry(LineString,4326))",
         "INSERT INTO publication_test.roads VALUES (1,'a',2,NULL)",
         "ALTER TABLE publication_test.roads ADD amount numeric",
-        "DELETE FROM atlas_catalog.datasets WHERE config->'source'->>'schema' <> 'publication_test' OR id LIKE 'svc\\_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE config->'source'->>'schema' <> 'publication_test' OR id LIKE 'svc\\_%'",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -202,7 +202,7 @@ async fn publications_validate_before_persisting_and_patch_with_revision() {
         sub: Some("ana".into()),
         roles: vec!["viewer".into()],
     };
-    let visible = |page: Vec<atlas::catalog::Publication>| -> Vec<String> {
+    let visible = |page: Vec<amatl::catalog::Publication>| -> Vec<String> {
         page.into_iter()
             .map(|p| p.config.id)
             .filter(|id| id.starts_with("svc_"))
@@ -249,10 +249,10 @@ async fn publications_validate_before_persisting_and_patch_with_revision() {
 
     let mut tx = db.begin_catalog().await.unwrap();
     sqlx::query(
-        "INSERT INTO atlas_catalog.datasets(id,config,metadata) SELECT 'svc_b' || lpad(i::text,3,'0'), \
+        "INSERT INTO amatl_catalog.datasets(id,config,metadata) SELECT 'svc_b' || lpad(i::text,3,'0'), \
          jsonb_set(jsonb_set(config,'{id}',to_jsonb('svc_b' || lpad(i::text,3,'0'))),'{access,public}',to_jsonb(i % 2 = 0)), \
          CASE WHEN i = 300 THEN jsonb_set(metadata,'{srid}','0') ELSE metadata END \
-         FROM atlas_catalog.datasets, generate_series(1,600) i WHERE id='svc_second'",
+         FROM amatl_catalog.datasets, generate_series(1,600) i WHERE id='svc_second'",
     )
     .execute(&mut *tx)
     .await
@@ -357,7 +357,7 @@ async fn publications_validate_before_persisting_and_patch_with_revision() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let lanes = |p: &atlas::catalog::Publication| p.metadata.attributes[1].data_type.clone();
+    let lanes = |p: &amatl::catalog::Publication| p.metadata.attributes[1].data_type.clone();
     assert_eq!(lanes(&service.get("svc_data").await.unwrap()), "int2");
     let refreshed = service
         .update("svc_data", br#"{"title":"Refreshed"}"#, data.revision)

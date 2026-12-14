@@ -1,0 +1,92 @@
+---
+title: Amatl
+description: Publish PostGIS tables and views as GeoJSON, vector tiles and downloads, with access control per dataset.
+template: splash
+hero:
+  title: Publish PostGIS on the web
+  tagline: GeoJSON, vector tiles and downloads from one small Rust binary, with access control per dataset. An open-source alternative to GeoServer for vector data.
+  image:
+    file: ../../assets/logo.svg
+  actions:
+    - text: Quick start
+      link: /start/quick-start/
+      icon: right-arrow
+    - text: Live demo
+      link: /demo/
+      variant: secondary
+    - text: View on GitHub
+      link: https://github.com/DatzinDev/Atlas
+      icon: github
+      variant: minimal
+---
+
+import { Card, CardGrid, Tabs, TabItem } from '@astrojs/starlight/components';
+import LiveMap from '../../components/LiveMap.astro';
+
+<LiveMap />
+
+<p style="font-size:0.875rem">The 2,469 municipalities of Mexico, served live as vector tiles by an Amatl instance on this host. [Open the full demo](/demo/) for layers, server-side filters and downloads. Status: experimental, v0.x.</p>
+
+## Three steps
+
+<Tabs>
+<TabItem label="1. Run">
+```bash
+git clone https://github.com/DatzinDev/Atlas.git amatl && cd amatl
+make up        # PostGIS with sample data + Amatl
+# then serve with a config and a JWT key: see the quick start
+```
+</TabItem>
+<TabItem label="2. Publish">
+```bash
+curl -X POST http://127.0.0.1:8081/api/v1/admin/datasets \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"id":"municipios","title":"Municipios",
+       "source":{"schema":"geo","table":"municipios"},
+       "properties":["clave","nombre","poblacion"],
+       "access":{"public":true,"public_download":true}}'
+```
+</TabItem>
+<TabItem label="3. Use">
+```bash
+A=http://127.0.0.1:8081/api/v1/datasets/municipios
+curl "$A/items?bbox=-103,20,-102,22&sort=poblacion:desc&limit=2"
+curl "$A/tilejson.json"            # point MapLibre, OpenLayers or QGIS here
+curl -OJ "$A/export?format=geojson"
+```
+</TabItem>
+</Tabs>
+
+## What you get
+
+<CardGrid>
+	<Card title="GeoJSON API" icon="document">
+		Paged items with JSON filters, bbox, sorting and property selection. Any source CRS, reprojected in PostGIS.
+	</Card>
+	<Card title="Vector tiles" icon="seti:image">
+		MVT tiles built by `ST_AsMVT` and a TileJSON 3.0 document for MapLibre, OpenLayers and QGIS.
+	</Card>
+	<Card title="Downloads" icon="download">
+		Whole datasets streamed as GeoJSON by cursor, with limits on size and time.
+	</Card>
+	<Card title="Access per dataset" icon="approve-check">
+		Separate view, query and download roles, read from JWTs issued by your identity provider (RS256 key or OIDC JWKS). No users or logins to manage.
+	</Card>
+</CardGrid>
+
+## Measured against GeoServer
+
+On OpenStreetMap Mexico (2 to 5 million rows per layer), in a 30-minute mixed load at 16 concurrent clients, with 2 CPUs and 1 GiB per server:
+
+| | Amatl | GeoServer 3.0.2 |
+|---|---|---|
+| Valid requests per second | **19.0** | 12.0 |
+| p95 latency | **741 ms** | 1,458 ms |
+| Peak server memory | **56 MiB** | 1,024 MiB (at the limit) |
+| CPU per request (server + PostGIS) | **21.5 ms** | 36.5 ms |
+
+Every response was checked against answers computed directly in PostGIS. [Method, caveats and raw data](/reference/benchmarks/).
+
+## Coming from GeoServer?
+
+Amatl covers the vector side of a typical GeoServer setup: feature queries, vector tiles and downloads, with security per layer. It does not render WMS images or serve rasters. Read [Migrating from GeoServer](/guides/migrating-from-geoserver/) for the mapping and the gaps.

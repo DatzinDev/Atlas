@@ -9,6 +9,11 @@ listed here; see [docs/changelog.md](docs/changelog.md) for when and how to upda
 
 ## Unreleased
 
+### ⚠ BREAKING CHANGES
+
+* rename the project to Amatl: binary `amatl`, `AMATL_DATABASE_URL`/`AMATL_LISTEN`, catalog schema `amatl_catalog` and admin role `amatl-admin`; run `amatl migrate` to rename an existing `atlas_catalog` and update the role in your JWT issuer ([ADR 0012](docs/adr/0012-amatl-rename-and-python-removal.md))
+* remove the Python library; `atlas-geo` 0.1.0 stays available on PyPI and in tag `v0.1.0`
+
 ### Bug Fixes
 
 * **catalog:** return null extent without rows and limit it to filtered rows ([66d354d](https://github.com/DatzinDev/Atlas/commit/66d354d))

@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     auth::policy::{admin, download, query, view},
     domain::{Dataset, Error, Principal},
 };
@@ -25,7 +25,7 @@ fn permission_matrix_is_closed_and_operations_require_visibility() {
                         dataset.access.public_download = public_download;
                         let principal = Principal {
                             sub: authenticated.then(|| "alice".into()),
-                            roles: ["view", "query", "download", "atlas-admin"]
+                            roles: ["view", "query", "download", "amatl-admin"]
                                 .into_iter()
                                 .enumerate()
                                 .filter(|(i, _)| bits & (1 << i) != 0)
@@ -68,7 +68,7 @@ fn catalog_visibility_filters_before_pagination_and_predicates_cannot_grant_acce
     let anonymous = Principal::default();
     let administrator = Principal {
         sub: Some("admin".into()),
-        roles: vec!["atlas-admin".into()],
+        roles: vec!["amatl-admin".into()],
     };
     let mut hidden = dataset();
     hidden.id = "a-hidden".into();

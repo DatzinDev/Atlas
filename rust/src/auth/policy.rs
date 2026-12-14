@@ -36,7 +36,7 @@ pub fn download(dataset: &Dataset, principal: &Principal) -> Result<(), Error> {
 
 pub fn admin(principal: &Principal) -> Result<(), Error> {
     if principal.sub.as_ref().is_some_and(|s| !s.trim().is_empty())
-        && principal.roles.iter().any(|role| role == "atlas-admin")
+        && principal.roles.iter().any(|role| role == "amatl-admin")
     {
         Ok(())
     } else {

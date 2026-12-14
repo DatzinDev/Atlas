@@ -1,5 +1,5 @@
 #![cfg(unix)]
-use atlas::{config::Config, postgis::connection::Database};
+use amatl::{config::Config, postgis::connection::Database};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpStream,
@@ -9,10 +9,10 @@ use std::{
 struct Server(Child, String);
 impl Server {
     fn start(config: &str, dsn: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", config, "--listen", "127.0.0.1:0"])
-            .env("ATLAS_DATABASE_URL", dsn)
-            .env_remove("ATLAS_LISTEN")
+            .env("AMATL_DATABASE_URL", dsn)
+            .env_remove("AMATL_LISTEN")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -30,7 +30,7 @@ impl Server {
             let Ok(line) = recv.recv_timeout(wait) else {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("atlas serve did not report listening within 10s");
+                panic!("amatl serve did not report listening within 10s");
             };
             let log: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
             if log["event"] == "listening" {
@@ -88,7 +88,7 @@ fn call(a: &str, method: &str, path: &str, auth: &str, body: &str) -> (u16, Vec<
     (status, body)
 }
 fn token(roles: &[&str]) -> String {
-    let claims = serde_json::json!({"sub":"acceptance","iss":"atlas-test","aud":"atlas",
+    let claims = serde_json::json!({"sub":"acceptance","iss":"amatl-test","aud":"amatl",
         "exp":jsonwebtoken::get_current_timestamp()+60,"roles":roles});
     let key =
         jsonwebtoken::EncodingKey::from_rsa_pem(include_bytes!("fixtures/jwt-test-private.pem"))
@@ -105,7 +105,7 @@ fn token(roles: &[&str]) -> String {
 // R01
 #[tokio::test]
 async fn experimental_mvp_survives_restart() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").unwrap();
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").unwrap();
     let c = Config::parse("", Some(dsn.clone()), None).unwrap();
     let db = Database::open(&c).await.unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
@@ -120,16 +120,16 @@ async fn experimental_mvp_survives_restart() {
     }
     tx.commit().await.unwrap();
     db.close().await;
-    let file = std::env::temp_dir().join(format!("atlas-acceptance-{}.toml", std::process::id()));
-    std::fs::write(&file,"allowed_schemas = ['acceptance_test']\n[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='atlas-test'\naudience='atlas'\n").unwrap();
+    let file = std::env::temp_dir().join(format!("amatl-acceptance-{}.toml", std::process::id()));
+    std::fs::write(&file,"allowed_schemas = ['acceptance_test']\n[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='amatl-test'\naudience='amatl'\n").unwrap();
     let path = file.to_str().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+    let output = Command::new(env!("CARGO_BIN_EXE_amatl"))
         .args(["migrate", "--config", path])
-        .env("ATLAS_DATABASE_URL", &dsn)
+        .env("AMATL_DATABASE_URL", &dsn)
         .output()
         .unwrap();
     assert!(output.status.success());
-    let admin = token(&["atlas-admin"]);
+    let admin = token(&["amatl-admin"]);
     let admin_json = format!("{admin}Content-Type: application/json\r\n");
     let reader = token(&["reader"]);
     let mut server = Server::start(path, &dsn);
@@ -273,8 +273,8 @@ fn trace_problems(matrix: &str, source: &dyn Fn(&str) -> Option<String>) -> Vec<
         let entries = entries(&rows);
         if rows.is_empty() {
             problems.push(format!("{id}: missing matrix row"));
-        } else if n == 17 && !rows.iter().any(|r| r.contains("CI")) {
-            problems.push(format!("{id}: must cite the Python CI job as exception"));
+        } else if n == 17 && !rows.iter().any(|r| r.contains("ADR 0012")) {
+            problems.push(format!("{id}: must cite ADR 0012 as exception"));
         } else if n < 17 && entries.is_empty() {
             problems.push(format!("{id}: no file::function entry"));
         }
@@ -389,7 +389,7 @@ fn requirements_trace_checks_comments_attributes_and_entries() {
             "// R{n:02}\n#[tokio::test]\nasync fn f{n}() {{}}\n"
         ));
     }
-    matrix.push_str("| R17 convivencia Python | job Python de CI |\n");
+    matrix.push_str("| R17 compatibilidad | Python retirado (ADR 0012) |\n");
     let missing = "R01: t::f1: no // R01 above its attribute";
     // Each edit is applied to both the matrix and the source; "" expects no problem.
     for (from, to, expected) in [
@@ -421,11 +421,11 @@ fn requirements_trace_checks_comments_attributes_and_entries() {
             "`api_admin`, `catalog`",
             "R02: no file::function entry",
         ),
-        // R17 needs no test but must stay marked as the CI exception.
+        // R17 needs no test but must stay marked as the ADR 0012 exception.
         (
-            "job Python de CI",
+            "ADR 0012",
             "pendiente",
-            "R17: must cite the Python CI job as exception",
+            "R17: must cite ADR 0012 as exception",
         ),
     ] {
         let code = good.replacen(from, to, 1);

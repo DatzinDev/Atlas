@@ -1,4 +1,4 @@
-use atlas::domain::{Dataset, Error, Query};
+use amatl::domain::{Dataset, Error, Query};
 
 // R14
 #[test]
@@ -175,7 +175,7 @@ fn routing_errors_serialize_as_snake_case_codes() {
 // R04
 #[test]
 fn supported_types_have_one_source_of_truth() {
-    use atlas::domain::{
+    use amatl::domain::{
         FilterClass as F, GEOMETRY_TYPES, ID_TYPES, MvtEncoding as M, PROPERTY_TYPES, property_type,
     };
     // Behavior before the refactor: predicates, MVT select list and TileJSON fields.

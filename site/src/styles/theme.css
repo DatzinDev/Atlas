@@ -1,0 +1,25 @@
+/* Amatl brand: cochineal on amate paper, ink at night. */
+:root {
+	--sl-color-accent-low: #3a0f0c;
+	--sl-color-accent: #d9483b;
+	--sl-color-accent-high: #f4b3aa;
+	--sl-color-white: #f4efe8;
+	--sl-color-black: #161412;
+	--sl-color-gray-6: #1f1c19;
+	--sl-color-gray-5: #3b3632;
+	--amatl-paper: #161412;
+}
+:root[data-theme='light'] {
+	--sl-color-accent-low: #f7d9d4;
+	--sl-color-accent: #b3261e;
+	--sl-color-accent-high: #7a1712;
+	--sl-color-white: #161412;
+	--sl-color-black: #fbf7f1;
+	--sl-color-gray-6: #f2ebe1;
+	--sl-color-gray-5: #ddd3c5;
+	--amatl-paper: #fbf7f1;
+}
+h1, h2, h3, .site-title, .hero h1 { font-family: 'Outfit', var(--__sl-font); letter-spacing: -0.01em; }
+.site-title img { height: 1.75rem; }
+.hero { padding-block: 3rem 1rem; }
+.hero h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); line-height: 1.05; }

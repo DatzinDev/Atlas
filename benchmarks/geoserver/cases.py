@@ -1,4 +1,4 @@
-"""Translate canonical Atlas cases into GeoServer WFS/WMS requests; never measures anything."""
+"""Translate canonical Amatl cases into GeoServer WFS/WMS requests; never measures anything."""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ TILE_PIXELS = 256
 EXTENT = 4096
 BUFFER = 64
 NOT_APPLICABLE = {
-    "catalog": "GeoServer has no equivalent of the Atlas dataset catalog",
+    "catalog": "GeoServer has no equivalent of the Amatl dataset catalog",
     "tilejson": "GeoServer WMS does not publish TileJSON for a layer",
 }
 WFS_CASES = ("geojson-page", "geojson-query", "export")
@@ -65,7 +65,7 @@ def wkt(geometry):
 
 
 def cql(node, geometry):
-    """The Atlas filter AST as ECQL; any operator outside the contract is an error."""
+    """The Amatl filter AST as ECQL; any operator outside the contract is an error."""
     op = node["op"]
     if op in ("and", "or"):
         return "(" + f" {op.upper()} ".join(cql(arg, geometry) for arg in node["args"]) + ")"
@@ -163,7 +163,7 @@ def main(argv=None):
     parser.add_argument("--layer", required=True)
     parser.add_argument("--geometry", default="geom")
     parser.add_argument("--id", default="id", help="id column, the final sort key")
-    parser.add_argument("--query", type=Path, help="Atlas Query JSON")
+    parser.add_argument("--query", type=Path, help="Amatl Query JSON")
     parser.add_argument("--tile", help="z/x/y for mvt-tile")
     parser.add_argument("--default-limit", type=int, default=1000)
     args = parser.parse_args(argv)

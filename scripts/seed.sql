@@ -1,4 +1,4 @@
--- Development dataset for Atlas.
+-- Development dataset for Amatl.
 -- Runs automatically on the first boot of the postgis container.
 -- Geometries are synthetic but valid, roughly placed over central-northern Mexico so that
 -- EPSG:4326 and EPSG:32613 (UTM zone 13N) cover the same area.

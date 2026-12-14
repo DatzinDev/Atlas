@@ -1,4 +1,4 @@
-use atlas::{auth::jwt::Verifier, config::Config};
+use amatl::{auth::jwt::Verifier, config::Config};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode, get_current_timestamp};
 use serde_json::{Value, json};
 
@@ -73,12 +73,12 @@ zd1BDJptgPxxMTae9PzZVsU+sVLbIOrVb+ECAwEAAQ==
 ";
 
 fn claims() -> Value {
-    json!({"sub":"alice", "iss":"atlas-test", "aud":"atlas", "exp":get_current_timestamp()+3600,
+    json!({"sub":"alice", "iss":"amatl-test", "aud":"amatl", "exp":get_current_timestamp()+3600,
         "nbf":get_current_timestamp()-60, "roles":["reader"]})
 }
 
 async fn configured(leeway: Option<i64>) -> Verifier {
-    let mut text = "[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='atlas-test'\naudience='atlas'".to_string();
+    let mut text = "[auth]\npublic_key_file='tests/fixtures/jwt-test-public.pem'\nissuer='amatl-test'\naudience='amatl'".to_string();
     if let Some(leeway) = leeway {
         text.push_str(&format!("\nleeway_seconds={leeway}"));
     }
@@ -107,12 +107,12 @@ async fn reason(verifier: &Verifier, token: &str) -> &'static str {
 // R12
 #[tokio::test]
 async fn valid_identity_and_local_trust_only() {
-    let verifier = Verifier::new(PUBLIC, "atlas-test", "atlas").unwrap();
+    let verifier = Verifier::new(PUBLIC, "amatl-test", "amatl").unwrap();
     let principal = verifier.verify(&token(&claims())).await.unwrap();
     assert_eq!(principal.sub.as_deref(), Some("alice"));
     assert_eq!(principal.roles, ["reader"]);
     let mut c = claims();
-    c["aud"] = json!(["other", "atlas"]);
+    c["aud"] = json!(["other", "amatl"]);
     c.as_object_mut().unwrap().remove("roles");
     c.as_object_mut().unwrap().remove("nbf");
     c["external_claim"] = json!(true);
@@ -157,7 +157,7 @@ async fn invalid_claims_fail_closed() {
         ("iss", json!(null)),
         ("aud", json!("wrong")),
         ("aud", json!([])),
-        ("aud", json!(["atlas", 1])),
+        ("aud", json!(["amatl", 1])),
         ("exp", json!(get_current_timestamp() - 1)),
         ("exp", json!(get_current_timestamp())),
         ("exp", json!("9999999999")),
@@ -181,7 +181,7 @@ async fn invalid_claims_fail_closed() {
 
 #[tokio::test]
 async fn each_rejection_reports_its_reason() {
-    let verifier = Verifier::new(PUBLIC, "atlas-test", "atlas").unwrap();
+    let verifier = Verifier::new(PUBLIC, "amatl-test", "amatl").unwrap();
     let now = get_current_timestamp();
     for (field, value, expected) in [
         ("exp", json!(now - 3600), "expired"),
@@ -212,7 +212,7 @@ async fn each_rejection_reports_its_reason() {
 
 #[tokio::test]
 async fn signatures_algorithms_and_malformed_input() {
-    let verifier = Verifier::new(PUBLIC, "atlas-test", "atlas").unwrap();
+    let verifier = Verifier::new(PUBLIC, "amatl-test", "amatl").unwrap();
     let signed = token(&claims());
     let mut broken = signed.clone().into_bytes();
     let index = signed.rfind('.').unwrap() + 1;
@@ -259,7 +259,7 @@ async fn signatures_algorithms_and_malformed_input() {
 #[tokio::test]
 async fn public_key_strength_is_checked_on_load() {
     for pem in [PUBLIC, PUBLIC_4096, PKCS1_2048.as_bytes()] {
-        assert!(Verifier::new(pem, "atlas-test", "atlas").is_ok());
+        assert!(Verifier::new(pem, "amatl-test", "amatl").is_ok());
     }
     for (name, pem) in [
         ("1024", PUBLIC_1024),
@@ -268,7 +268,7 @@ async fn public_key_strength_is_checked_on_load() {
         ("2047 bits", MODULUS_2047.as_bytes()),
         ("8200 bits", MODULUS_8200.as_bytes()),
     ] {
-        assert!(Verifier::new(pem, "atlas-test", "atlas").is_err(), "{name}");
+        assert!(Verifier::new(pem, "amatl-test", "amatl").is_err(), "{name}");
     }
     // Valid header and base64, truncated DER: drop whole 64-char lines (48 bytes each).
     let text = std::str::from_utf8(PUBLIC).unwrap();
@@ -277,7 +277,7 @@ async fn public_key_strength_is_checked_on_load() {
     for keep in 1..body.len() {
         let truncated = format!("{header}\n{}\n{footer}\n", body[..keep].join("\n"));
         assert!(
-            Verifier::new(truncated.as_bytes(), "atlas-test", "atlas").is_err(),
+            Verifier::new(truncated.as_bytes(), "amatl-test", "amatl").is_err(),
             "{keep} lines"
         );
     }
@@ -286,7 +286,7 @@ async fn public_key_strength_is_checked_on_load() {
 // R12
 #[tokio::test]
 async fn roles_claim_maps_a_nested_array_and_rejects_ambiguity() {
-    let verifier = Verifier::new(PUBLIC, "atlas-test", "atlas")
+    let verifier = Verifier::new(PUBLIC, "amatl-test", "amatl")
         .unwrap()
         .with_roles_claim("realm_access.roles")
         .unwrap();

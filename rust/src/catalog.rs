@@ -31,18 +31,18 @@ pub struct Catalog {
 impl Catalog {
     pub async fn ready(&self) -> Result<(), Error> {
         let mut tx = self.database.begin_read().await?;
-        sqlx::query("SELECT id,config,metadata,revision FROM atlas_catalog.datasets LIMIT 0")
+        sqlx::query("SELECT id,config,metadata,revision FROM amatl_catalog.datasets LIMIT 0")
             .execute(&mut *tx)
             .await
             .map_err(error)?;
         // A missing versions table means an unmigrated catalog (503), not a 500 from 42P01.
         let tracked: bool =
-            sqlx::query_scalar("SELECT to_regclass('atlas_catalog.migrations') IS NOT NULL")
+            sqlx::query_scalar("SELECT to_regclass('amatl_catalog.migrations') IS NOT NULL")
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(error)?;
         let version: Option<i32> = if tracked {
-            sqlx::query_scalar("SELECT max(version) FROM atlas_catalog.migrations")
+            sqlx::query_scalar("SELECT max(version) FROM amatl_catalog.migrations")
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(error)?
@@ -131,7 +131,7 @@ impl Catalog {
     pub async fn find(&self, id: &str) -> Result<Result<Publication, Invalid>, Error> {
         let mut tx = self.database.begin_read().await?;
         let row = sqlx::query(
-            "SELECT id, config, metadata, revision FROM atlas_catalog.datasets WHERE id=$1",
+            "SELECT id, config, metadata, revision FROM amatl_catalog.datasets WHERE id=$1",
         )
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -165,7 +165,7 @@ impl Catalog {
         let mut after = String::new();
         loop {
             let mut tx = self.database.begin_read().await?;
-            let rows = sqlx::query("SELECT id, config, metadata, revision FROM atlas_catalog.datasets WHERE id > $1 AND config->'enabled' IS DISTINCT FROM 'false'::jsonb AND (config->'access'->'public' = 'true'::jsonb OR config->'access'->'view_roles' ?| $3::text[]) ORDER BY id LIMIT $2")
+            let rows = sqlx::query("SELECT id, config, metadata, revision FROM amatl_catalog.datasets WHERE id > $1 AND config->'enabled' IS DISTINCT FROM 'false'::jsonb AND (config->'access'->'public' = 'true'::jsonb OR config->'access'->'view_roles' ?| $3::text[]) ORDER BY id LIMIT $2")
                 .bind(&after)
                 .bind(SERVABLE_BATCH)
                 .bind(roles)
@@ -197,7 +197,7 @@ impl Catalog {
 
     async fn rows(&self, limit: u32, offset: u32) -> Result<Vec<PgRow>, Error> {
         let mut tx = self.database.begin_read().await?;
-        let rows = sqlx::query("SELECT id, config, metadata, revision FROM atlas_catalog.datasets ORDER BY id LIMIT $1 OFFSET $2")
+        let rows = sqlx::query("SELECT id, config, metadata, revision FROM amatl_catalog.datasets ORDER BY id LIMIT $1 OFFSET $2")
             .bind(i64::from(limit))
             .bind(i64::from(offset))
             .fetch_all(&mut *tx)
@@ -214,7 +214,7 @@ impl Catalog {
         metadata: Metadata,
     ) -> Result<Publication, Error> {
         let mut tx = self.database.begin_catalog().await?;
-        let row = sqlx::query("INSERT INTO atlas_catalog.datasets(id,config,metadata) VALUES ($1,$2,$3) RETURNING id,config,metadata,revision")
+        let row = sqlx::query("INSERT INTO amatl_catalog.datasets(id,config,metadata) VALUES ($1,$2,$3) RETURNING id,config,metadata,revision")
             .bind(&dataset.id).bind(Json(dataset)).bind(Json(metadata)).fetch_one(&mut *tx).await.map_err(error)?;
         let record = self.decode(row)?;
         tx.commit().await.map_err(error)?;
@@ -232,7 +232,7 @@ impl Catalog {
             return Err(Error::InvalidRequest);
         }
         let mut tx = self.database.begin_catalog().await?;
-        let row = sqlx::query("UPDATE atlas_catalog.datasets SET config=$1, metadata=$2, revision=revision+1, updated_at=now() WHERE id=$3 AND revision=$4 RETURNING id,config,metadata,revision")
+        let row = sqlx::query("UPDATE amatl_catalog.datasets SET config=$1, metadata=$2, revision=revision+1, updated_at=now() WHERE id=$3 AND revision=$4 RETURNING id,config,metadata,revision")
             .bind(Json(dataset)).bind(Json(metadata)).bind(&dataset.id).bind(revision).fetch_optional(&mut *tx).await.map_err(error)?;
         let Some(row) = row else {
             return Err(conflict(&mut tx, &dataset.id).await);
@@ -247,7 +247,7 @@ impl Catalog {
             return Err(Error::InvalidRequest);
         }
         let mut tx = self.database.begin_catalog().await?;
-        if sqlx::query("DELETE FROM atlas_catalog.datasets WHERE id=$1 AND revision=$2")
+        if sqlx::query("DELETE FROM amatl_catalog.datasets WHERE id=$1 AND revision=$2")
             .bind(id)
             .bind(revision)
             .execute(&mut *tx)
@@ -264,7 +264,7 @@ impl Catalog {
 
 async fn conflict(tx: &mut sqlx::PgConnection, id: &str) -> Error {
     match sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS(SELECT 1 FROM atlas_catalog.datasets WHERE id=$1)",
+        "SELECT EXISTS(SELECT 1 FROM amatl_catalog.datasets WHERE id=$1)",
     )
     .bind(id)
     .fetch_one(tx)

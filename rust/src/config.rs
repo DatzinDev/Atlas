@@ -265,7 +265,7 @@ impl Config {
         }
         if !names(&self.allowed_schemas)
             || self.allowed_schemas.iter().any(|s| {
-                ["atlas_catalog", "information_schema"].contains(&s.as_str())
+                ["amatl_catalog", "information_schema"].contains(&s.as_str())
                     || s.starts_with("pg_")
             })
             || self.database_url.as_ref().is_some_and(|s| {
@@ -291,13 +291,13 @@ impl Config {
             .map_err(|_| Error::InvalidRequest)?
             .unwrap_or_default();
         let database =
-            std::env::var("ATLAS_DATABASE_URL")
+            std::env::var("AMATL_DATABASE_URL")
                 .map(Some)
                 .or_else(|error| match error {
                     std::env::VarError::NotPresent => Ok(None),
                     _ => Err(Error::InvalidRequest),
                 })?;
-        let listen = listen.or(std::env::var("ATLAS_LISTEN").ok());
+        let listen = listen.or(std::env::var("AMATL_LISTEN").ok());
         Self::parse(&text, database, listen)
     }
 }

@@ -197,16 +197,16 @@ class ProbeTests(unittest.TestCase):
                     (root / name / "cpu.stat").write_text("usage_usec 1500000\nuser_usec 1\n")
                     (root / name / "memory.current").write_text("4096\n")
                 (root / "expected.json").write_text("{}")
-                (root / "atlas").write_bytes(b"release binary")
+                (root / "amatl").write_bytes(b"release binary")
                 args = ["--url", url, "--engine", "rust", "--revision", "r", "--dataset", "d"]
                 args += ["--case", "geojson-page", "--expected", str(root / "expected.json")]
-                args += ["--output", str(root / "run"), "--pin", str(root / "atlas")]
+                args += ["--output", str(root / "run"), "--pin", str(root / "amatl")]
                 args += ["--server-cgroup", str(root / "server"), "--db-cgroup", str(root / "db")]
                 self.assertEqual(main([*args, "--warmup", "0", "--samples", "2"]), 1)
                 rows = [json.loads(line) for line in (root / "run").read_text().splitlines()]
                 self.assertEqual(rows[-1]["counts"]["rejected"], 2)
                 digest = hashlib.sha256(b"release binary").hexdigest()
-                self.assertEqual(rows[0]["pins"], {str(root / "atlas"): digest})
+                self.assertEqual(rows[0]["pins"], {str(root / "amatl"): digest})
                 usage = {"cpu_seconds": 1.5, "memory_bytes": 4096, "memory_peak_bytes": None}
                 self.assertEqual(rows[0]["resources_before"], {"server": usage, "db": usage})
                 self.assertEqual(rows[-1]["resources"]["db"], usage)

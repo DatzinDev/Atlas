@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     auth::{
         http::{authenticate, principal},
         jwt::Verifier,
@@ -32,8 +32,8 @@ fn real_http_authenticates_before_handlers() {
         let verifier = configured.then(|| {
             Verifier::new(
                 include_bytes!("fixtures/jwt-test-public.pem"),
-                "atlas-test",
-                "atlas",
+                "amatl-test",
+                "amatl",
             )
             .unwrap()
         });
@@ -69,7 +69,7 @@ fn real_http_authenticates_before_handlers() {
                 });
         });
         let address = recv.recv_timeout(Duration::from_secs(5)).unwrap();
-        let c = serde_json::json!({"sub":"alice", "iss":"atlas-test", "aud":"atlas", "exp":get_current_timestamp()+3600});
+        let c = serde_json::json!({"sub":"alice", "iss":"amatl-test", "aud":"amatl", "exp":get_current_timestamp()+3600});
         let token = encode(
             &Header::new(Algorithm::RS256),
             &c,

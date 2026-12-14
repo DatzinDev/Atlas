@@ -1,0 +1,380 @@
+---
+// Full-screen demo: every interaction is a plain Amatl API call, listed in the request log.
+import '@fontsource/outfit/600.css';
+import logo from '../assets/logo.svg';
+---
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Live demo · Amatl</title>
+	<meta name="description" content="Jalisco served live by Amatl from IIEG data: 125 municipalities, 12 regions, 403,409 businesses, roads and water bodies as vector tiles, filters, GeoJSON queries and a streamed download." />
+	<meta property="og:title" content="Amatl live demo" />
+	<meta property="og:description" content="Jalisco served live by Amatl from IIEG data: 125 municipalities, 12 regions, 403,409 businesses, roads and water bodies as vector tiles, filters, GeoJSON queries and a streamed download." />
+	<meta property="og:url" content="https://amatl.datzin.com.mx/demo/" />
+	<meta property="og:site_name" content="Amatl" />
+	<meta property="og:image" content="https://amatl.datzin.com.mx/og.png" />
+	<meta name="twitter:card" content="summary_large_image" />
+	<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+	<div id="map" role="region" aria-label="Map of Jalisco served by Amatl"></div>
+
+	<aside class="panel left">
+		<a class="brand" href="/"><img src={logo.src} alt="" width="28" height="28" /> amatl <span>live demo</span></a>
+
+		<details open>
+			<summary>Layers</summary>
+			<label class="row"><input type="checkbox" id="lyr-mun" checked /> Municipalities <small>125 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-est" checked /> Regions <small>12 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-base" checked /> Basemap <small>OpenFreeMap</small></label>
+		</details>
+
+		<details open>
+			<summary>Style</summary>
+			<label class="field">Color municipalities by
+				<select id="color">
+					<option value="region">Region</option>
+					<option value="area">Area (km²)</option>
+				</select>
+			</label>
+			<div class="legend" id="legend"></div>
+		</details>
+
+		<details open>
+			<summary>Filter <small>applied on the server</small></summary>
+			<label class="field">Region
+				<select id="state"><option value="">All of Jalisco</option></select>
+			</label>
+			<label class="field">Minimum area: <output id="area-out">any</output>
+				<input type="range" id="area" min="0" max="5" step="1" value="0" />
+			</label>
+			<a class="btn" id="download" download>Download GeoJSON</a>
+		</details>
+		<details open>
+			<summary>Jalisco <small>IIEG layers, heavy on purpose</small></summary>
+			<label class="row"><input type="checkbox" id="lyr-denue" /> Businesses (DENUE) <small>403,409 points</small></label>
+			<label class="row"><input type="checkbox" id="lyr-agua" /> Water bodies <small>52,031 polygons</small></label>
+			<label class="row"><input type="checkbox" id="lyr-vias" /> Highways and roads <small>13,902 lines</small></label>
+			<label class="field">Businesses in sector
+				<select id="sector"><option value="">All sectors</option></select>
+			</label>
+			<p class="hint" id="denue-status">Turn on Businesses to stream all 403,409 points from one GeoJSON export.</p>
+			<p class="hint">Stored in EPSG:6368 (UTM 13N); Amatl reprojects in PostGIS for every tile and query.</p>
+			<button class="btn ghost" id="go-gdl" type="button">Go to Guadalajara</button>
+		</details>
+	</aside>
+
+	<aside class="panel right">
+		<details open>
+			<summary>Requests to Amatl</summary>
+			<p class="hint">Each change on the map is one call to the public API. Open any of them.</p>
+			<ol id="log"></ol>
+		</details>
+	</aside>
+
+	<script>
+		import { Map as MLMap, Popup, setWorkerUrl, type GeoJSONSource, type MapGeoJSONFeature } from 'maplibre-gl';
+		import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+		import 'maplibre-gl/dist/maplibre-gl.css';
+		setWorkerUrl(workerUrl);
+
+		const API = `${location.origin}/api/v1/datasets`;
+		const TONES = ['#7a1712', '#b3261e', '#d9483b', '#ee7f70'];
+		const AREAS = [0, 100, 250, 500, 1000, 2000];
+		const REGION_COLORS = ['#7a1712', '#d9483b', '#6a625b', '#ee7f70', '#a35a1f', '#3b3632', '#e9b36b', '#b3261e', '#9c938a', '#d08a3a', '#c9bfb3', '#f3a396'];
+		const JALISCO: [[number, number], [number, number]] = [[-105.75, 18.9], [-101.45, 22.8]];
+		const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+		const log = $('log');
+
+		function record(method: string, url: string, note: string) {
+			const li = document.createElement('li');
+			const a = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noopener', textContent: `${method} ${decodeURIComponent(url.replace(location.origin, ''))}` });
+			li.append(a, Object.assign(document.createElement('small'), { textContent: note }));
+			log.prepend(li);
+			while (log.children.length > 8) log.lastElementChild!.remove();
+		}
+
+		async function get(url: string, note: string) {
+			record('GET', url, note);
+			const res = await fetch(url);
+			if (!res.ok) throw new Error(`${res.status} ${url}`);
+			return res.json();
+		}
+
+		const map = new MLMap({
+			container: 'map',
+			hash: true,
+			style: 'https://tiles.openfreemap.org/styles/positron',
+			bounds: JALISCO,
+			// ponytail: the demo stays on Jalisco, so the set of tiles is small and caches well
+			maxBounds: [[-110, 15.5], [-97, 26]],
+			fitBoundsOptions: { padding: { left: 320, right: 340, top: 20, bottom: 20 } },
+			attributionControl: { compact: true, customAttribution: 'Data: IIEG Jalisco, INEGI' },
+		});
+		let baseLayers: string[] = [];
+		let munTiles = '';
+
+		map.once('style.load', async () => {
+			baseLayers = map.getStyle().layers.map((l) => l.id);
+			const firstLabel = baseLayers.find((id) => map.getLayer(id)?.type === 'symbol');
+			const [mun, est, lbl] = await Promise.all([
+				get(`${API}/municipios_jalisco/tilejson.json`, 'TileJSON for MapLibre'),
+				get(`${API}/regiones/tilejson.json`, 'TileJSON for MapLibre'),
+				get(`${API}/regiones_etiquetas/tilejson.json`, 'TileJSON for MapLibre'),
+			]);
+			munTiles = mun.tiles[0];
+			map.addSource('mun', { type: 'vector', tiles: [munTiles], minzoom: mun.minzoom, maxzoom: mun.maxzoom });
+			map.addSource('est', { type: 'vector', tiles: est.tiles, minzoom: est.minzoom, maxzoom: est.maxzoom });
+			// Labels come from a PostGIS view of ST_PointOnSurface, so each region is labelled once.
+			map.addSource('lbl', { type: 'vector', tiles: lbl.tiles, minzoom: lbl.minzoom, maxzoom: lbl.maxzoom });
+			map.addLayer({ id: 'mun-fill', type: 'fill', source: 'mun', 'source-layer': 'municipios_jalisco', paint: { 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, ['case', ['boolean', ['feature-state', 'hover'], false], 0.95, 0.72], 11, ['case', ['boolean', ['feature-state', 'hover'], false], 0.3, 0.12]] } }, firstLabel);
+			map.addLayer({ id: 'mun-line', type: 'line', source: 'mun', 'source-layer': 'municipios_jalisco', paint: { 'line-color': '#fbf7f1', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.2, 9, 1] } }, firstLabel);
+			map.addLayer({ id: 'est-line', type: 'line', source: 'est', 'source-layer': 'regiones', paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 9, 2] } });
+			map.addLayer({ id: 'est-label', type: 'symbol', source: 'lbl', 'source-layer': 'regiones_etiquetas', layout: { 'text-field': ['get', 'region'], 'text-font': ['Noto Sans Bold'], 'text-size': 13 }, paint: { 'text-color': '#161412', 'text-halo-color': '#fbf7f1', 'text-halo-width': 1.5 } });
+			paint();
+			record('GET', munTiles, 'vector tiles, one request per tile');
+			fillStates();
+			wire();
+			addJalisco(firstLabel);
+		});
+
+		// Choropleth by state (categorical, logo tones) or by area (four classes).
+		function paint() {
+			const byArea = $<HTMLSelectElement>('color').value === 'area';
+			map.setPaintProperty('mun-fill', 'fill-color', byArea
+				? ['step', ['get', 'area_km2'], TONES[3], 250, TONES[2], 750, TONES[1], 1500, TONES[0]]
+				: ['match', ['get', 'cve_region'], ...REGION_COLORS.flatMap((c, i) => [i + 1, c]), '#9c938a']);
+			$('legend').innerHTML = byArea
+				? ['< 250', '250–750', '750–1,500', '> 1,500 km²'].map((t, i) => `<span><i style="background:${TONES[3 - i]}"></i>${t}</span>`).join('')
+				: '<span>The 12 regions of Jalisco, as defined by IIEG.</span>';
+		}
+
+
+		// Jalisco layers from IIEG, kept in their native EPSG:6368. Invisible layers fetch no tiles.
+		const SECTORS: [string, string][] = [
+			['Comercio al por menor', '#b3261e'], ['Otros servicios excepto actividades gubernamentales', '#6a625b'],
+			['Servicios de alojamiento temporal y de preparación de alimentos y bebidas', '#e08a1e'], ['Industrias manufactureras', '#3b5ba5'],
+			['Servicios de salud y de asistencia social', '#2a8c6a'], ['Comercio al por mayor', '#8e3b8f'], ['Servicios educativos', '#c9a227'],
+		];
+		async function addJalisco(firstLabel?: string) {
+			const [denue, agua, carr, cam] = await Promise.all(['denue', 'cuerpos_agua', 'carreteras', 'caminos'].map((d) => fetch(`${API}/${d}/tilejson.json`).then((r) => r.json())));
+			const src = (id: string, tj: any) => map.addSource(id, { type: 'vector', tiles: tj.tiles, minzoom: tj.minzoom, maxzoom: tj.maxzoom });
+			src('agua', agua); src('carr', carr); src('cam', cam);
+			map.addSource('denue', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+			const hidden = { visibility: 'none' as const };
+			map.addLayer({ id: 'agua', type: 'fill', source: 'agua', 'source-layer': 'cuerpos_agua', layout: hidden, paint: { 'fill-color': '#4a90c2', 'fill-opacity': 0.8 } }, firstLabel);
+			map.addLayer({ id: 'cam', type: 'line', source: 'cam', 'source-layer': 'caminos', layout: hidden, paint: { 'line-color': '#8a7f74', 'line-width': 0.6 } }, firstLabel);
+			map.addLayer({ id: 'carr', type: 'line', source: 'carr', 'source-layer': 'carreteras', layout: hidden, paint: { 'line-color': '#161412', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.8, 12, 2.5] } }, firstLabel);
+			map.addLayer({ id: 'denue', type: 'circle', source: 'denue', layout: hidden, paint: {
+				'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 9, 1.2, 12, 2, 16, 5],
+				'circle-color': ['match', ['get', 's'], ...SECTORS.flatMap(([, color], i) => [i, color]), '#9c938a'],
+				'circle-stroke-color': '#fff', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0, 15, 0.8] } });
+			const sel = $<HTMLSelectElement>('sector');
+			sel.append(...SECTORS.map(([name, color], i) => Object.assign(new Option(name.length > 42 ? name.slice(0, 40) + '…' : name, String(i)), { style: `color:${color}` })));
+			// The whole layer is in the browser: a sector is a client-side filter, no new request.
+			sel.addEventListener('change', () => {
+				map.setFilter('denue', sel.value ? ['==', ['get', 's'], +sel.value] : null);
+				if (!(document.getElementById('lyr-denue') as HTMLInputElement).checked) $('lyr-denue').click();
+			});
+			const toggle = (id: string, layers: string[], tj: any, name: string) => $(id).addEventListener('change', (e) => {
+				const on = (e.target as HTMLInputElement).checked;
+				for (const l of layers) map.setLayoutProperty(l, 'visibility', on ? 'visible' : 'none');
+				if (on && id === 'lyr-denue') streamDenue();
+				else if (on) record('GET', tj.tiles[0], `${name}, EPSG:6368 reprojected in PostGIS`);
+			});
+			toggle('lyr-denue', ['denue'], denue, 'DENUE tiles');
+			toggle('lyr-agua', ['agua'], agua, 'water bodies tiles');
+			toggle('lyr-vias', ['carr', 'cam'], carr, 'highway tiles');
+			$('go-gdl').addEventListener('click', () => {
+				if (!(document.getElementById('lyr-denue') as HTMLInputElement).checked) $('lyr-denue').click();
+				map.flyTo({ center: [-103.35, 20.675], zoom: 13.5 });
+			});
+			// Shareable views: ?layers=denue,agua,vias&sector=... plus the #zoom/lat/lng hash.
+			const qs = new URLSearchParams(location.search);
+			if (qs.get('sector')) { sel.value = String(SECTORS.findIndex(([n]) => n === qs.get('sector'))); sel.dispatchEvent(new Event('change')); }
+			for (const l of qs.get('layers')?.split(',') ?? []) { const box = document.getElementById(`lyr-${l}`) as HTMLInputElement | null; if (box && !box.checked) box.click(); }
+			map.on('mouseenter', 'denue', () => (map.getCanvas().style.cursor = 'pointer'));
+			map.on('mouseleave', 'denue', () => (map.getCanvas().style.cursor = ''));
+			map.on('click', 'denue', async (e) => {
+				const d = 0.0002, { lng, lat } = e.lngLat;
+				const fc = await get(`${API}/denue/items?bbox=${[lng - d, lat - d, lng + d, lat + d].map((v) => v.toFixed(5))}&limit=5&properties=unidad_economica,actividad_economica,rango_personal_ocupado`, 'bbox query around the click');
+				if (!fc.features?.length) return;
+				const box = document.createElement('div');
+				box.className = 'pop';
+				for (const f of fc.features) {
+					const b = document.createElement('b'), span = document.createElement('span'), small = document.createElement('small');
+					b.textContent = f.properties.unidad_economica; span.textContent = f.properties.actividad_economica; small.textContent = f.properties.rango_personal_ocupado;
+					box.append(b, span, small);
+				}
+				new Popup({ maxWidth: '280px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+			});
+		}
+
+		// Streams the export and adds points in batches as they arrive: no zoom limit, no tile budget.
+		let streaming = false;
+		async function streamDenue() {
+			if (streaming) return;
+			streaming = true;
+			const status = $('denue-status');
+			const url = `${API}/denue/export?format=geojson&properties=sector_economico`;
+			record('GET', url, 'streamed GeoJSON export, drawn while it arrives');
+			const res = await fetch(url);
+			if (!res.ok || !res.body) { status.textContent = `The export failed (${res.status}). Try again in a moment.`; streaming = false; return; }
+			// ponytail: a regex over Amatl's fixed export layout; a real client would use a streaming JSON parser
+			const re = /"id" : (\d+), "geometry" : \{"type":"Point","coordinates":\[(-?[\d.]+),(-?[\d.]+)\]\}, "properties" : \{"sector_economico":(null|"(?:[^"\\]|\\.)*")\}/g;
+			const sectors = new Map(SECTORS.map(([name], i) => [name, i]));
+			const src = map.getSource('denue') as GeoJSONSource;
+			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+			const t0 = performance.now();
+			let buf = '', n = 0, last = t0, batch: GeoJSON.Feature<GeoJSON.Point>[] = [];
+			const flush = () => {
+				if (batch.length) src.updateData({ add: batch });
+				batch = [];
+				status.textContent = `${n.toLocaleString('en')} businesses streamed in ${((performance.now() - t0) / 1000).toFixed(1)} s`;
+			};
+			for (;;) {
+				const { value, done } = await reader.read();
+				if (done) break;
+				buf += value;
+				let end = 0;
+				re.lastIndex = 0;
+				for (let m = re.exec(buf); m; m = re.exec(buf)) {
+					const name = m[4] === 'null' ? '' : JSON.parse(m[4]);
+					batch.push({ type: 'Feature', id: +m[1], geometry: { type: 'Point', coordinates: [+m[2], +m[3]] }, properties: { s: sectors.get(name) ?? -1 } });
+					n++;
+					end = re.lastIndex;
+				}
+				buf = buf.slice(end);
+				if (performance.now() - last > 500) { flush(); last = performance.now(); }
+			}
+			flush();
+		}
+
+		let states: { id: number; nombre: string; bounds: [number, number, number, number] }[] = [];
+		async function fillStates() {
+			const fc = await get(`${API}/regiones/items?properties=region,cve_region&sort=region:asc&limit=12`, 'GeoJSON page, sorted on the server');
+			states = fc.features.map((f: any) => {
+				const xs: number[] = [], ys: number[] = [];
+				for (const poly of f.geometry.coordinates) for (const [x, y] of poly[0]) { xs.push(x); ys.push(y); }
+				return { id: f.properties.cve_region, nombre: f.properties.region, bounds: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+			});
+			$('state').append(...states.map((s) => new Option(s.nombre, String(s.id))));
+		}
+
+		function currentFilter() {
+			const args: object[] = [];
+			const state = $<HTMLSelectElement>('state').value;
+			const area = AREAS[+$<HTMLInputElement>('area').value];
+			if (state) args.push({ op: 'eq', field: 'cve_region', value: +state });
+			if (area) args.push({ op: 'gte', field: 'area_km2', value: area });
+			return args.length === 0 ? null : args.length === 1 ? args[0] : { op: 'and', args };
+		}
+
+		// The filter goes to the server: tiles, the download and clicks all use the same JSON.
+		function applyFilter() {
+			const f = currentFilter();
+			const q = f ? `?filter=${encodeURIComponent(JSON.stringify(f))}` : '';
+			const tiles = munTiles + q;
+			(map.getSource('mun') as any).setTiles([tiles]);
+			record('GET', tiles, f ? 'filtered vector tiles' : 'vector tiles');
+			const dl = `${API}/municipios_jalisco/export?format=geojson${f ? '&' + q.slice(1) : ''}`;
+			$<HTMLAnchorElement>('download').href = dl;
+		}
+
+		function wire() {
+			$<HTMLAnchorElement>('download').href = `${API}/municipios_jalisco/export?format=geojson`;
+			$('download').addEventListener('click', (e) => record('GET', (e.currentTarget as HTMLAnchorElement).href, 'streamed GeoJSON download'));
+			$('color').addEventListener('change', paint);
+			$('state').addEventListener('change', () => {
+				applyFilter();
+				const s = states.find((s) => String(s.id) === $<HTMLSelectElement>('state').value);
+				map.fitBounds(s ? s.bounds : JALISCO, { padding: { left: 320, right: 340, top: 40, bottom: 40 }, maxZoom: 10 });
+			});
+			$('area').addEventListener('input', () => { const v = AREAS[+$<HTMLInputElement>('area').value]; $('area-out').textContent = v ? `${v.toLocaleString('en')} km²` : 'any'; });
+			$('area').addEventListener('change', applyFilter);
+			const toggle = (id: string, layers: () => string[]) => $(id).addEventListener('change', (e) => {
+				const v = (e.target as HTMLInputElement).checked ? 'visible' : 'none';
+				for (const l of layers()) map.setLayoutProperty(l, 'visibility', v);
+			});
+			toggle('lyr-mun', () => ['mun-fill', 'mun-line']);
+			toggle('lyr-est', () => ['est-line', 'est-label']);
+			toggle('lyr-base', () => baseLayers);
+
+			let hovered: MapGeoJSONFeature | undefined;
+			map.on('mousemove', 'mun-fill', (e) => {
+				if (hovered) map.setFeatureState(hovered, { hover: false });
+				hovered = e.features?.[0];
+				if (hovered) map.setFeatureState(hovered, { hover: true });
+				map.getCanvas().style.cursor = 'pointer';
+			});
+			map.on('mouseleave', 'mun-fill', () => { if (hovered) map.setFeatureState(hovered, { hover: false }); hovered = undefined; map.getCanvas().style.cursor = ''; });
+
+			map.on('click', 'mun-fill', async (e) => {
+				const clave = e.features?.[0]?.properties.cvegeo_municipio;
+				if (!clave || (map.getLayer('denue') && map.queryRenderedFeatures(e.point, { layers: ['denue'] }).length)) return;
+				const filter = encodeURIComponent(JSON.stringify({ op: 'eq', field: 'cvegeo_municipio', value: clave }));
+				const fc = await get(`${API}/municipios_jalisco/items?filter=${filter}&properties=nombre,region,area_km2,cvegeo_municipio,cuadernillos`, 'GeoJSON query for the clicked feature');
+				const p = fc.features?.[0]?.properties;
+				if (!p) return;
+				const box = document.createElement('div');
+				box.className = 'pop';
+				box.innerHTML = '<b></b><span></span><dl><dt>Area</dt><dd></dd><dt>INEGI key</dt><dd></dd></dl><a target="_blank" rel="noopener">Municipal profile (IIEG, PDF)</a>';
+				const [b, span] = [box.querySelector('b')!, box.querySelector('span')!];
+				const dds = box.querySelectorAll('dd');
+				b.textContent = p.nombre; span.textContent = `Región ${p.region}`;
+				dds[0].textContent = `${Math.round(p.area_km2).toLocaleString('en')} km²`; dds[1].textContent = p.cvegeo_municipio;
+				const link = box.querySelector('a')!;
+				if (p.cuadernillos?.startsWith('https://')) link.href = p.cuadernillos; else link.remove();
+				new Popup({ maxWidth: '240px' }).setLngLat(e.lngLat).setDOMContent(box).addTo(map);
+			});
+		}
+	</script>
+
+	<style is:global>
+		:root { --ink: #161412; --paper: #fbf7f1; --red: #b3261e; --line: #ddd3c5; font: 14px/1.4 system-ui, sans-serif; color: var(--ink); }
+		body { margin: 0; }
+		#map { position: fixed; inset: 0; }
+		.panel { position: fixed; z-index: 2; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 4px 18px rgb(22 20 18 / 0.12); padding: 0.5rem 0.9rem; max-height: calc(100vh - 2rem); overflow: auto; box-sizing: border-box; }
+		.left { top: 1rem; left: 1rem; width: 290px; }
+		.right { top: 1rem; right: 1rem; width: 320px; }
+		.brand { display: flex; align-items: center; gap: 0.5rem; font: 600 1.35rem 'Outfit', sans-serif; color: var(--red); text-decoration: none; padding: 0.4rem 0 0.6rem; border-bottom: 1px solid var(--line); }
+		.brand span { font: 500 0.75rem system-ui, sans-serif; color: #6a625b; margin-left: auto; text-transform: uppercase; letter-spacing: 0.06em; }
+		details { border-bottom: 1px solid var(--line); padding: 0.6rem 0; }
+		details:last-child { border-bottom: 0; }
+		summary { font: 600 1.02rem 'Outfit', sans-serif; cursor: pointer; margin-bottom: 0.4rem; }
+		summary small, .row small { font: 400 0.75rem system-ui, sans-serif; color: #6a625b; }
+		.row { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0; cursor: pointer; }
+		.row small { margin-left: auto; }
+		.field { display: grid; gap: 0.3rem; margin: 0.5rem 0; }
+		select, input[type=range] { width: 100%; accent-color: var(--red); }
+		select { font: inherit; padding: 0.4rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+		input[type=checkbox] { accent-color: var(--red); }
+		.legend { display: grid; gap: 0.2rem; font-size: 0.8rem; color: #3b3632; }
+		.legend i { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px; margin-right: 0.4rem; vertical-align: -2px; }
+		.btn { display: block; text-align: center; margin-top: 0.6rem; padding: 0.55rem; border-radius: 999px; background: var(--red); color: #fff; text-decoration: none; font-weight: 600; }
+		.btn:hover, .btn:focus-visible { background: #7a1712; }
+		.btn.ghost { width: 100%; border: 1px solid var(--red); background: transparent; color: var(--red); font: inherit; font-weight: 600; cursor: pointer; }
+		.btn.ghost:hover, .btn.ghost:focus-visible { background: #f7d9d4; }
+		.pop small { display: block; color: #6a625b; margin-bottom: 0.4rem; }
+		.hint { margin: 0 0 0.5rem; font-size: 0.8rem; color: #6a625b; }
+		#log { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.45rem; }
+		#log li { display: grid; gap: 0.1rem; }
+		#log a { font: 0.72rem ui-monospace, monospace; color: var(--ink); overflow-wrap: anywhere; text-decoration: none; background: #f2ebe1; padding: 0.3rem 0.45rem; border-radius: 6px; }
+		#log a:hover { background: #f7d9d4; }
+		#log li:first-child a { box-shadow: inset 3px 0 var(--red); }
+		#log small { font-size: 0.7rem; color: #6a625b; }
+		.pop b { display: block; font: 600 1rem 'Outfit', sans-serif; }
+		.pop span { color: #6a625b; }
+		.pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0.4rem 0 0; font-size: 0.8rem; }
+		.pop dt { color: #6a625b; } .pop dd { margin: 0; }
+		.pop a { display: block; margin-top: 0.5rem; color: var(--red); font-weight: 600; }
+		@media (max-width: 760px) {
+			.left { top: auto; bottom: 0.5rem; left: 0.5rem; right: 0.5rem; width: auto; max-height: 45vh; }
+			.right { display: none; }
+		}
+		@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+	</style>
+</body>
+</html>

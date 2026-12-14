@@ -30,9 +30,9 @@ FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /target/release/atlas /usr/local/bin/atlas
+COPY --from=build /target/release/amatl /usr/local/bin/amatl
 USER 65532:65532
-ENV ATLAS_LISTEN=0.0.0.0:8080
+ENV AMATL_LISTEN=0.0.0.0:8080
 EXPOSE 8080
-ENTRYPOINT ["atlas"]
+ENTRYPOINT ["amatl"]
 CMD ["serve"]

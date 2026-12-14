@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     config::Config,
     domain::Error,
     postgis::{
@@ -12,7 +12,7 @@ use sqlx::{Postgres, QueryBuilder, Transaction};
 async fn open() -> Database {
     let config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("disposable PostGIS required")),
         None,
     )
     .unwrap();

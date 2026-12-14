@@ -1,4 +1,4 @@
-use atlas::{
+use amatl::{
     catalog::Catalog,
     config::Config,
     domain::{Dataset, Error},
@@ -11,7 +11,7 @@ use atlas::{
 async fn persistent_publications_compare_and_swap_and_source_survives() {
     let mut config = Config::parse(
         "",
-        Some(std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
+        Some(std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required")),
         None,
     )
     .unwrap();
@@ -24,12 +24,12 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         "CREATE SCHEMA catalog_test",
         "CREATE TABLE catalog_test.source(id bigint PRIMARY KEY, geom geometry(Point,4326), tenant_id int4) WITH (autovacuum_enabled=false)",
         "INSERT INTO catalog_test.source VALUES (1,ST_SetSRID(ST_Point(0,0),4326),7)",
-        "DELETE FROM atlas_catalog.datasets WHERE id IN ('persist_test','invalid_test','hidden_test')",
-        "DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='atlas_service_block') THEN CREATE ROLE atlas_service_block NOLOGIN; END IF; END $$",
-        "GRANT USAGE ON SCHEMA atlas_catalog,catalog_test TO atlas_service_block",
-        "GRANT SELECT ON catalog_test.source TO atlas_service_block",
-        "GRANT SELECT,INSERT,UPDATE,DELETE ON atlas_catalog.datasets TO atlas_service_block",
-        "GRANT SELECT ON atlas_catalog.migrations TO atlas_service_block",
+        "DELETE FROM amatl_catalog.datasets WHERE id IN ('persist_test','invalid_test','hidden_test')",
+        "DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='amatl_service_block') THEN CREATE ROLE amatl_service_block NOLOGIN; END IF; END $$",
+        "GRANT USAGE ON SCHEMA amatl_catalog,catalog_test TO amatl_service_block",
+        "GRANT SELECT ON catalog_test.source TO amatl_service_block",
+        "GRANT SELECT,INSERT,UPDATE,DELETE ON amatl_catalog.datasets TO amatl_service_block",
+        "GRANT SELECT ON amatl_catalog.migrations TO amatl_service_block",
     ] {
         sqlx::query(statement).execute(&mut *tx).await.unwrap();
     }
@@ -38,7 +38,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
     let owner = config.clone();
     let dsn = config.database_url.as_ref().unwrap();
     config.database_url = Some(format!(
-        "{dsn}{}options=-crole%3Datlas_service_block",
+        "{dsn}{}options=-crole%3Damatl_service_block",
         if dsn.contains('?') { "&" } else { "?" }
     ));
     let db = Database::open(&config).await.unwrap();
@@ -48,7 +48,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
             .fetch_one(&mut *tx)
             .await
             .unwrap(),
-        "atlas_service_block"
+        "amatl_service_block"
     );
     tx.rollback().await.unwrap();
     let mut dataset: Dataset = serde_json::from_str(r#"{"id":"persist_test","title":"Persistent","source":{"schema":"catalog_test","table":"source"},"properties":["id"]}"#).unwrap();
@@ -92,14 +92,14 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         "Updated"
     );
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("UPDATE atlas_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','0') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE amatl_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','0') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert!(matches!(
         catalog.get(&dataset.id).await,
         Err(Error::SchemaChanged)
     ));
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("UPDATE atlas_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','4326') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE amatl_catalog.datasets SET metadata=jsonb_set(metadata,'{srid}','4326') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(
         catalog.get(&dataset.id).await.unwrap().metadata.id_type,
@@ -107,7 +107,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
     );
     for stored in ["\"uuid\"", "\"\"", "null"] {
         let mut tx = db.begin_catalog().await.unwrap();
-        sqlx::query("UPDATE atlas_catalog.datasets SET metadata=jsonb_set(metadata,'{id_type}',$1::jsonb) WHERE id='persist_test'").bind(stored).execute(&mut *tx).await.unwrap();
+        sqlx::query("UPDATE amatl_catalog.datasets SET metadata=jsonb_set(metadata,'{id_type}',$1::jsonb) WHERE id='persist_test'").bind(stored).execute(&mut *tx).await.unwrap();
         tx.commit().await.unwrap();
         assert!(
             matches!(catalog.get(&dataset.id).await, Err(Error::SchemaChanged)),
@@ -115,10 +115,10 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         );
     }
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("UPDATE atlas_catalog.datasets SET metadata=jsonb_set(metadata,'{id_type}','\"int8\"') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE amatl_catalog.datasets SET metadata=jsonb_set(metadata,'{id_type}','\"int8\"') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
-    sqlx::query("UPDATE atlas_catalog.datasets SET config=jsonb_set(config,'{access,view_roles}','[\" viewer\"]') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE amatl_catalog.datasets SET config=jsonb_set(config,'{access,view_roles}','[\" viewer\"]') WHERE id='persist_test'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert!(matches!(
         catalog.get(&dataset.id).await,
@@ -186,7 +186,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
     };
     let row = "WHERE id='hidden_test'";
     edit(format!(
-        "UPDATE atlas_catalog.datasets SET metadata = metadata - 'filter_attributes' {row}"
+        "UPDATE amatl_catalog.datasets SET metadata = metadata - 'filter_attributes' {row}"
     ))
     .await;
     let legacy = catalog.get("hidden_test").await.unwrap().metadata;
@@ -195,7 +195,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
     assert_eq!(legacy.extent, Some([0.0, 0.0, 0.0, 0.0]));
     // Rows written before the extent existed decode as `null`.
     edit(format!(
-        "UPDATE atlas_catalog.datasets SET metadata = metadata - 'extent' {row}"
+        "UPDATE amatl_catalog.datasets SET metadata = metadata - 'extent' {row}"
     ))
     .await;
     assert_eq!(
@@ -207,7 +207,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         ("[-180,-90,180,90]", Some([-180.0, -90.0, 180.0, 90.0])),
         ("[5,5,5,5]", Some([5.0, 5.0, 5.0, 5.0])),
     ] {
-        edit(format!("UPDATE atlas_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', '{stored}') {row}")).await;
+        edit(format!("UPDATE amatl_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', '{stored}') {row}")).await;
         let read = catalog.get("hidden_test").await;
         assert_eq!(read.unwrap().metadata.extent, expected, "{stored}");
     }
@@ -219,12 +219,12 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         "[0,0,0]",
         r#"["0",0,0,0]"#,
     ] {
-        edit(format!("UPDATE atlas_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', '{stored}') {row}")).await;
+        edit(format!("UPDATE amatl_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', '{stored}') {row}")).await;
         let result = catalog.get("hidden_test").await;
         assert!(matches!(result, Err(Error::SchemaChanged)), "{stored}");
     }
     edit(format!(
-        "UPDATE atlas_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', 'null') {row}"
+        "UPDATE amatl_catalog.datasets SET metadata = jsonb_set(metadata, '{{extent}}', 'null') {row}"
     ))
     .await;
     // A published property, the geometry, an invalid name and an unsupported type.
@@ -235,11 +235,11 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
         ("tenant_id", "bytea"),
     ] {
         let broken = format!(r#"[{{"name":"{name}","data_type":"{data_type}","nullable":true}}]"#);
-        edit(format!("UPDATE atlas_catalog.datasets SET metadata = jsonb_set(metadata, '{{filter_attributes}}', '{broken}') {row}")).await;
+        edit(format!("UPDATE amatl_catalog.datasets SET metadata = jsonb_set(metadata, '{{filter_attributes}}', '{broken}') {row}")).await;
         let result = catalog.get("hidden_test").await;
         assert!(matches!(result, Err(Error::SchemaChanged)), "{broken}");
     }
-    edit(format!("DELETE FROM atlas_catalog.datasets {row}")).await;
+    edit(format!("DELETE FROM amatl_catalog.datasets {row}")).await;
     // Readiness requires exactly the latest embedded migration version (3).
     // Hold migrate()'s advisory lock so concurrent tests cannot re-apply what this hides.
     let mut lock =
@@ -248,43 +248,43 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
             .unwrap();
     for statement in [
         "SELECT pg_advisory_lock(657852314)",
-        "DROP TABLE IF EXISTS atlas_catalog.migrations_hidden",
+        "DROP TABLE IF EXISTS amatl_catalog.migrations_hidden",
     ] {
         sqlx::query(statement).execute(&mut lock).await.unwrap();
     }
     let admin = Database::open(&owner).await.unwrap();
     for (statement, ready) in [
         (
-            "DELETE FROM atlas_catalog.migrations WHERE version = 3",
+            "DELETE FROM amatl_catalog.migrations WHERE version = 3",
             false,
         ),
         (
-            "INSERT INTO atlas_catalog.migrations(version) VALUES (4)",
+            "INSERT INTO amatl_catalog.migrations(version) VALUES (4)",
             false,
         ),
         (
-            "INSERT INTO atlas_catalog.migrations(version) VALUES (3)",
+            "INSERT INTO amatl_catalog.migrations(version) VALUES (3)",
             false,
         ),
         (
-            "DELETE FROM atlas_catalog.migrations WHERE version = 4",
+            "DELETE FROM amatl_catalog.migrations WHERE version = 4",
             true,
         ),
-        ("DELETE FROM atlas_catalog.migrations", false),
+        ("DELETE FROM amatl_catalog.migrations", false),
         (
-            "INSERT INTO atlas_catalog.migrations(version) VALUES (3)",
-            true,
-        ),
-        (
-            "INSERT INTO atlas_catalog.migrations(version) VALUES (1)",
+            "INSERT INTO amatl_catalog.migrations(version) VALUES (3)",
             true,
         ),
         (
-            "ALTER TABLE atlas_catalog.migrations RENAME TO migrations_hidden",
+            "INSERT INTO amatl_catalog.migrations(version) VALUES (1)",
+            true,
+        ),
+        (
+            "ALTER TABLE amatl_catalog.migrations RENAME TO migrations_hidden",
             false,
         ),
         (
-            "ALTER TABLE atlas_catalog.migrations_hidden RENAME TO migrations",
+            "ALTER TABLE amatl_catalog.migrations_hidden RENAME TO migrations",
             true,
         ),
     ] {
@@ -323,7 +323,7 @@ async fn persistent_publications_compare_and_swap_and_source_survives() {
 
 #[tokio::test]
 async fn catalog_transactions_queue_for_reserved_connections() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     // pool_max - data_operations = 1: exactly one catalog transaction at a time.
     let config = Config::parse(
         "[limits]\npool_max=3\ndata_operations=2\nexport_operations=1\nacquire_seconds=1",

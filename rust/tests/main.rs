@@ -44,7 +44,7 @@ fn configuration_errors_do_not_echo_input() {
         vec!["serve", "--config", "/missing/secret-token.toml"],
         vec!["serve", "--config", "tests/fixtures/jwt-test-invalid.toml"],
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        let output = Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(args)
             .output()
             .unwrap();
@@ -58,10 +58,10 @@ fn configuration_errors_do_not_echo_input() {
 
 #[test]
 fn weak_public_key_fails_before_listening() {
-    let config = std::env::temp_dir().join(format!("atlas-weak-key-{}.toml", std::process::id()));
+    let config = std::env::temp_dir().join(format!("amatl-weak-key-{}.toml", std::process::id()));
     std::fs::write(
         &config,
-        "[auth]\npublic_key_file='tests/fixtures/jwt-test-1024-public.pem'\nissuer='atlas-test'\naudience='atlas'\n",
+        "[auth]\npublic_key_file='tests/fixtures/jwt-test-1024-public.pem'\nissuer='amatl-test'\naudience='amatl'\n",
     )
     .unwrap();
     let address = std::net::TcpListener::bind("127.0.0.1:0")
@@ -70,12 +70,12 @@ fn weak_public_key_fails_before_listening() {
         .unwrap()
         .to_string();
     let mut server = Server(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", config.to_str().unwrap()])
             .args(["--listen", &address])
             // Never dialled: the key check fails before any connection is opened.
-            .env("ATLAS_DATABASE_URL", "postgres://unused.invalid/atlas")
-            .env_remove("ATLAS_LISTEN")
+            .env("AMATL_DATABASE_URL", "postgres://unused.invalid/amatl")
+            .env_remove("AMATL_LISTEN")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -102,22 +102,22 @@ fn weak_public_key_fails_before_listening() {
 // R16
 #[test]
 fn http_startup_and_shutdown() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     assert!(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .arg("migrate")
-            .env("ATLAS_DATABASE_URL", &dsn)
+            .env("AMATL_DATABASE_URL", &dsn)
             .output()
             .unwrap()
             .status
             .success()
     );
     for (signal, auth) in [("-TERM", false), ("-INT", false), ("-TERM", true)] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_amatl"));
         command.arg("serve");
         command
-            .env("ATLAS_DATABASE_URL", &dsn)
-            .env_remove("ATLAS_LISTEN");
+            .env("AMATL_DATABASE_URL", &dsn)
+            .env_remove("AMATL_LISTEN");
         if auth {
             command.args(["--config", "tests/fixtures/jwt-test.toml"]);
         }
@@ -151,9 +151,9 @@ fn http_startup_and_shutdown() {
                 "{response}"
             );
         }
-        let occupied = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        let occupied = Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--listen", address])
-            .env("ATLAS_DATABASE_URL", &dsn)
+            .env("AMATL_DATABASE_URL", &dsn)
             .output()
             .unwrap();
         assert!(!occupied.status.success());
@@ -201,7 +201,7 @@ fn signed(claims: &serde_json::Value) -> String {
 
 fn bearer(roles: &[&str]) -> String {
     let token = signed(
-        &serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
+        &serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
         "exp": jsonwebtoken::get_current_timestamp() + 3600, "roles": roles}),
     );
     format!("Authorization: Bearer {token}\r\n")
@@ -245,13 +245,13 @@ fn nonce(id: &str) -> &str {
     id.split_once('-').map_or(id, |(nonce, _)| nonce)
 }
 
-/// Spawns `atlas serve` on an ephemeral port; returns its address and every stderr line.
+/// Spawns `amatl serve` on an ephemeral port; returns its address and every stderr line.
 /// Startup events may precede `listening`.
 fn start(command: &mut Command) -> (Server, String, thread::JoinHandle<Vec<String>>) {
     let mut server = Server(
         command
             .args(["--listen", "127.0.0.1:0"])
-            .env_remove("ATLAS_LISTEN")
+            .env_remove("AMATL_LISTEN")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -283,11 +283,11 @@ fn start(command: &mut Command) -> (Server, String, thread::JoinHandle<Vec<Strin
 
 #[test]
 fn http_fallback_public_probes_and_nosniff() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let config = atlas::config::Config::parse("", Some(dsn.clone()), None).unwrap();
-        atlas::migrations::migrate(&config).await.unwrap();
-        let db = atlas::postgis::connection::Database::open(&config)
+        let config = amatl::config::Config::parse("", Some(dsn.clone()), None).unwrap();
+        amatl::migrations::migrate(&config).await.unwrap();
+        let db = amatl::postgis::connection::Database::open(&config)
             .await
             .unwrap();
         let mut tx = db.begin_catalog().await.unwrap();
@@ -296,27 +296,27 @@ fn http_fallback_public_probes_and_nosniff() {
             "CREATE SCHEMA main_http",
             "CREATE TABLE main_http.points(id integer PRIMARY KEY, name text, geom geometry(Point,4326))",
             "INSERT INTO main_http.points VALUES (1,'a',ST_SetSRID(ST_Point(10,10),4326))",
-            "DELETE FROM atlas_catalog.datasets WHERE id = 'main_http'",
+            "DELETE FROM amatl_catalog.datasets WHERE id = 'main_http'",
         ] {
             sqlx::query(statement).execute(&mut *tx).await.unwrap();
         }
         tx.commit().await.unwrap();
         db.close().await;
     });
-    let path = std::env::temp_dir().join(format!("atlas-main-http-{}.toml", std::process::id()));
+    let path = std::env::temp_dir().join(format!("amatl-main-http-{}.toml", std::process::id()));
     std::fs::write(
         &path,
         format!(
-            "allowed_schemas = ['main_http']\n[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'atlas-test'\naudience = 'atlas'\n",
+            "allowed_schemas = ['main_http']\n[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'amatl-test'\naudience = 'amatl'\n",
             env!("CARGO_MANIFEST_DIR")
         ),
     )
     .unwrap();
     let (server, address, logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config"])
             .arg(&path)
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let _ = std::fs::remove_file(&path);
     // Every request is recorded to match it against its log line.
@@ -332,7 +332,7 @@ fn http_fallback_public_probes_and_nosniff() {
         ))
     };
     let invalid = "Authorization: Bearer secret-token\r\n";
-    let admin = bearer(&["atlas-admin"]);
+    let admin = bearer(&["amatl-admin"]);
 
     let body = r#"{"id":"main_http","title":"Main","source":{"schema":"main_http","table":"points"},"properties":["name"],"access":{"public":true,"public_download":true}}"#;
     let created = send(&format!(
@@ -416,8 +416,8 @@ fn http_fallback_public_probes_and_nosniff() {
 
     // The 401 hides the reason; only the `auth_failed` log carries it.
     let expired = signed(
-        &serde_json::json!({"sub": "alice", "iss": "atlas-test", "aud": "atlas",
-        "exp": jsonwebtoken::get_current_timestamp() - 3600, "roles": ["atlas-admin"]}),
+        &serde_json::json!({"sub": "alice", "iss": "amatl-test", "aud": "amatl",
+        "exp": jsonwebtoken::get_current_timestamp() - 3600, "roles": ["amatl-admin"]}),
     );
     let response = request(
         "GET",
@@ -457,9 +457,9 @@ fn http_fallback_public_probes_and_nosniff() {
 
     // Another process: client id ignored, different nonce.
     let (_other, other, _) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", "tests/fixtures/jwt-test.toml"])
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let ready = call(
         &other,
@@ -517,10 +517,10 @@ fn http_fallback_public_probes_and_nosniff() {
     )
     .unwrap();
     let (server, address, logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config"])
             .arg(&path)
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let _ = std::fs::remove_file(&path);
     let mut stream = TcpStream::connect(&address).unwrap();
@@ -589,26 +589,26 @@ fn has_token(head: &str, name: &str, tok: &str) -> bool {
 
 #[test]
 fn cors_is_configurable_outermost_and_disabled_by_default() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let serve = |cors: &str| {
         let path = std::env::temp_dir().join(format!(
-            "atlas-main-cors-{}-{}.toml",
+            "amatl-main-cors-{}-{}.toml",
             std::process::id(),
             cors.len()
         ));
         std::fs::write(
             &path,
             format!(
-                "[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'atlas-test'\naudience = 'atlas'\n{cors}",
+                "[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'amatl-test'\naudience = 'amatl'\n{cors}",
                 env!("CARGO_MANIFEST_DIR")
             ),
         )
         .unwrap();
         let started = start(
-            Command::new(env!("CARGO_BIN_EXE_atlas"))
+            Command::new(env!("CARGO_BIN_EXE_amatl"))
                 .args(["serve", "--config"])
                 .arg(&path)
-                .env("ATLAS_DATABASE_URL", &dsn),
+                .env("AMATL_DATABASE_URL", &dsn),
         );
         let _ = std::fs::remove_file(&path);
         started
@@ -732,19 +732,19 @@ fn cors_is_configurable_outermost_and_disabled_by_default() {
 #[tokio::test]
 async fn ready_reports_capacity_exceeded_when_reserved_connections_are_busy() {
     use sqlx::Connection;
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
-    let migrate = Command::new(env!("CARGO_BIN_EXE_atlas"))
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let migrate = Command::new(env!("CARGO_BIN_EXE_amatl"))
         .arg("migrate")
-        .env("ATLAS_DATABASE_URL", &dsn)
+        .env("AMATL_DATABASE_URL", &dsn)
         .output()
         .unwrap();
     assert!(migrate.status.success());
     // pool_max - data_operations = 1 connection for readiness and catalog work.
     // `start` keeps draining stderr: a closed pipe makes the request log panic mid-response.
     let (_server, address, _logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", "tests/fixtures/ready-capacity.toml"])
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let ready = || {
         let address = address.clone();
@@ -762,16 +762,16 @@ async fn ready_reports_capacity_exceeded_when_reserved_connections_are_busy() {
     };
     let mut locker = sqlx::PgConnection::connect(&dsn).await.unwrap();
     let mut lock = locker.begin().await.unwrap();
-    sqlx::query("LOCK atlas_catalog.datasets IN ACCESS EXCLUSIVE MODE")
+    sqlx::query("LOCK amatl_catalog.datasets IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *lock)
         .await
         .unwrap();
     // The first check blocks on the lock while holding the only reserved connection; match its
-    // query so other tests' Atlas sessions queued on the same lock are not mistaken for it.
+    // query so other tests' Amatl sessions queued on the same lock are not mistaken for it.
     let held = ready();
     let mut observer = sqlx::PgConnection::connect(&dsn).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
-    while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND wait_event_type='Lock' AND query LIKE 'SELECT id,config,metadata,revision FROM atlas_catalog.datasets LIMIT 0%'")
+    while sqlx::query_scalar::<_, i64>("SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND wait_event_type='Lock' AND query LIKE 'SELECT id,config,metadata,revision FROM amatl_catalog.datasets LIMIT 0%'")
         .fetch_one(&mut observer)
         .await
         .unwrap()
@@ -804,12 +804,12 @@ fn terminate(server: &Server) {
     );
 }
 
-/// Waits until this test's Atlas sessions are present or gone; the monitor is not `atlas-rust`.
+/// Waits until this test's Amatl sessions are present or gone; the monitor is not `amatl-rust`.
 async fn wait_for_sessions(monitor: &mut sqlx::PgConnection, sleeping: bool, present: bool) {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM pg_stat_activity WHERE application_name='atlas-rust' AND (query LIKE '%shutdown_test%' OR query LIKE '%atlas_export%') AND (NOT $1 OR wait_event='PgSleep')",
+            "SELECT count(*) FROM pg_stat_activity WHERE application_name='amatl-rust' AND (query LIKE '%shutdown_test%' OR query LIKE '%amatl_export%') AND (NOT $1 OR wait_event='PgSleep')",
         )
         .bind(sleeping)
         .fetch_one(&mut *monitor)
@@ -845,20 +845,20 @@ fn assert_forced(lines: &[String]) {
 // R16
 #[tokio::test]
 async fn shutdown_deadline_aborts_stalled_work() {
-    use atlas::{
+    use amatl::{
         config::Config, postgis::connection::Database, services::publications::Publications,
     };
     use sqlx::Connection;
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     let mut config = Config::parse("", Some(dsn.clone()), None).unwrap();
     config.allowed_schemas = vec!["shutdown_test".into()];
-    atlas::migrations::migrate(&config).await.unwrap();
+    amatl::migrations::migrate(&config).await.unwrap();
     let db = Database::open(&config).await.unwrap();
     let mut tx = db.begin_catalog().await.unwrap();
     for sql in [
         "DROP SCHEMA IF EXISTS shutdown_test CASCADE",
         "CREATE SCHEMA shutdown_test",
-        "DELETE FROM atlas_catalog.datasets WHERE id LIKE 'shutdown_%'",
+        "DELETE FROM amatl_catalog.datasets WHERE id LIKE 'shutdown_%'",
         "CREATE TABLE shutdown_test.flag(armed boolean)",
         "CREATE FUNCTION shutdown_test.pause() RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$ BEGIN IF EXISTS (SELECT FROM shutdown_test.flag) THEN PERFORM pg_sleep(60); END IF; RETURN true; END $$",
         "CREATE TABLE shutdown_test.one(id bigint PRIMARY KEY, n integer, geom geometry(Point,4326))",
@@ -886,7 +886,7 @@ async fn shutdown_deadline_aborts_stalled_work() {
         .unwrap();
     tx.commit().await.unwrap();
     db.close().await;
-    let file = std::env::temp_dir().join(format!("atlas-shutdown-{}.toml", std::process::id()));
+    let file = std::env::temp_dir().join(format!("amatl-shutdown-{}.toml", std::process::id()));
     std::fs::write(
         &file,
         "allowed_schemas = ['shutdown_test']\n[limits]\nshutdown_seconds = 1\n",
@@ -897,9 +897,9 @@ async fn shutdown_deadline_aborts_stalled_work() {
 
     // A request blocked in pg_sleep is aborted at the deadline and its session cancelled.
     let (mut server, address, logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", path])
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let mut request = TcpStream::connect(&address).unwrap();
     write!(
@@ -916,9 +916,9 @@ async fn shutdown_deadline_aborts_stalled_work() {
 
     // An export whose client stopped reading cannot hold shutdown beyond the deadline.
     let (mut server, address, logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .args(["serve", "--config", path])
-            .env("ATLAS_DATABASE_URL", &dsn),
+            .env("AMATL_DATABASE_URL", &dsn),
     );
     let mut download = TcpStream::connect(&address).unwrap();
     download
@@ -990,10 +990,10 @@ fn serve_without_database_url_fails_before_listening() {
         ],
     ] {
         let (success, stderr) = exit_output(
-            Command::new(env!("CARGO_BIN_EXE_atlas"))
+            Command::new(env!("CARGO_BIN_EXE_amatl"))
                 .args(&args)
-                .env_remove("ATLAS_DATABASE_URL")
-                .env_remove("ATLAS_LISTEN"),
+                .env_remove("AMATL_DATABASE_URL")
+                .env_remove("AMATL_LISTEN"),
         );
         assert!(!success, "{args:?}: {stderr}");
         assert!(
@@ -1011,8 +1011,8 @@ fn serve_without_database_url_fails_before_listening() {
 #[test]
 fn ready_is_unavailable_without_catalog() {
     use sqlx::Connection;
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
-    let name = format!("atlas_main_ready_{}", std::process::id());
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let name = format!("amatl_main_ready_{}", std::process::id());
     let (base, query) = dsn.split_once('?').unwrap_or((dsn.as_str(), ""));
     let empty = format!(
         "{}/{name}{}{query}",
@@ -1035,9 +1035,9 @@ fn ready_is_unavailable_without_catalog() {
     run(&empty, "CREATE EXTENSION postgis".to_owned());
 
     let (server, address, _logs) = start(
-        Command::new(env!("CARGO_BIN_EXE_atlas"))
+        Command::new(env!("CARGO_BIN_EXE_amatl"))
             .arg("serve")
-            .env("ATLAS_DATABASE_URL", &empty),
+            .env("AMATL_DATABASE_URL", &empty),
     );
     let address = address.as_str();
     let get = |target: &str| {
@@ -1063,11 +1063,11 @@ fn startup_events(lines: &[String], name: &str) -> usize {
 
 #[test]
 fn public_url_startup_event_and_tilejson_urls() {
-    let dsn = std::env::var("ATLAS_TEST_DATABASE_URL").expect("real disposable PostGIS required");
+    let dsn = std::env::var("AMATL_TEST_DATABASE_URL").expect("real disposable PostGIS required");
     tokio::runtime::Runtime::new().unwrap().block_on(async {
-        let config = atlas::config::Config::parse("", Some(dsn.clone()), None).unwrap();
-        atlas::migrations::migrate(&config).await.unwrap();
-        let db = atlas::postgis::connection::Database::open(&config)
+        let config = amatl::config::Config::parse("", Some(dsn.clone()), None).unwrap();
+        amatl::migrations::migrate(&config).await.unwrap();
+        let db = amatl::postgis::connection::Database::open(&config)
             .await
             .unwrap();
         let mut tx = db.begin_catalog().await.unwrap();
@@ -1075,40 +1075,40 @@ fn public_url_startup_event_and_tilejson_urls() {
             "DROP SCHEMA IF EXISTS main_tilejson CASCADE",
             "CREATE SCHEMA main_tilejson",
             "CREATE TABLE main_tilejson.points(id integer PRIMARY KEY, name text, geom geometry(Point,4326))",
-            "DELETE FROM atlas_catalog.datasets WHERE id = 'main_tilejson'",
+            "DELETE FROM amatl_catalog.datasets WHERE id = 'main_tilejson'",
         ] {
             sqlx::query(statement).execute(&mut *tx).await.unwrap();
         }
         tx.commit().await.unwrap();
         db.close().await;
     });
-    let admin = bearer(&["atlas-admin"]);
+    let admin = bearer(&["amatl-admin"]);
     let tiles = "/api/v1/datasets/main_tilejson/tiles/{z}/{x}/{y}.mvt";
     for (public_url, expected, events) in [
         ("", tiles.to_owned(), 1),
         (
-            "public_url = 'https://atlas.example.test/base'\n",
-            format!("https://atlas.example.test/base{tiles}"),
+            "public_url = 'https://amatl.example.test/base'\n",
+            format!("https://amatl.example.test/base{tiles}"),
             0,
         ),
     ] {
         let path = std::env::temp_dir().join(format!(
-            "atlas-main-tilejson-{}-{events}.toml",
+            "amatl-main-tilejson-{}-{events}.toml",
             std::process::id()
         ));
         std::fs::write(
             &path,
             format!(
-                "{public_url}allowed_schemas = ['main_tilejson']\n[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'atlas-test'\naudience = 'atlas'\n",
+                "{public_url}allowed_schemas = ['main_tilejson']\n[auth]\npublic_key_file = '{}/tests/fixtures/jwt-test-public.pem'\nissuer = 'amatl-test'\naudience = 'amatl'\n",
                 env!("CARGO_MANIFEST_DIR")
             ),
         )
         .unwrap();
         let (server, address, logs) = start(
-            Command::new(env!("CARGO_BIN_EXE_atlas"))
+            Command::new(env!("CARGO_BIN_EXE_amatl"))
                 .args(["serve", "--config"])
                 .arg(&path)
-                .env("ATLAS_DATABASE_URL", &dsn),
+                .env("AMATL_DATABASE_URL", &dsn),
         );
         let _ = std::fs::remove_file(&path);
         if events == 1 {

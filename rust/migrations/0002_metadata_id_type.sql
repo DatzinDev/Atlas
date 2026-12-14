@@ -1,6 +1,6 @@
 -- Backfill metadata.id_type for publications stored before it existed; idempotent.
 -- Rows whose source column no longer resolves are left untouched and read as schema_changed.
-UPDATE atlas_catalog.datasets d
+UPDATE amatl_catalog.datasets d
 SET metadata = d.metadata || jsonb_build_object('id_type', t.typname)
 FROM pg_catalog.pg_namespace n
 JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid

@@ -1,6 +1,6 @@
 use std::{env, process::ExitCode};
 
-use atlas::{
+use amatl::{
     api::{failure, nosniff, track},
     config::Config,
     domain::Error,
@@ -50,7 +50,7 @@ fn configuration() -> Result<(bool, Config), &'static str> {
         .is_none_or(|command| command != "serve" && command != "migrate")
         || args.len() % 2 == 0
     {
-        return Err("usage: atlas serve|migrate [--config FILE] [--listen IP:PORT]");
+        return Err("usage: amatl serve|migrate [--config FILE] [--listen IP:PORT]");
     }
     let (mut path, mut listen) = (None, None);
     for pair in args[1..].as_chunks::<2>().0 {
@@ -95,10 +95,10 @@ async fn serve(config: Config) -> Result<(), &'static str> {
     let bound = listener
         .local_addr()
         .map_err(|_| "cannot inspect listener")?;
-    let database = atlas::postgis::connection::Database::open(&config)
+    let database = amatl::postgis::connection::Database::open(&config)
         .await
         .map_err(|_| "database unavailable")?;
-    let catalog = atlas::catalog::Catalog::new(database.clone(), config.clone())
+    let catalog = amatl::catalog::Catalog::new(database.clone(), config.clone())
         .map_err(|_| "invalid configuration")?;
     // Probes stay outside authentication: OpenAPI declares them `security: []`.
     let probes = Router::new()
@@ -117,21 +117,21 @@ async fn serve(config: Config) -> Result<(), &'static str> {
             }),
         );
     let service =
-        atlas::services::publications::Publications::new(database.clone(), config.clone())
+        amatl::services::publications::Publications::new(database.clone(), config.clone())
             .map_err(|_| "invalid configuration")?;
     let router = Router::new()
-        .merge(atlas::api::datasets::router(service.clone()))
-        .merge(atlas::api::tiles::router(service.clone()))
-        .merge(atlas::api::features::router(service.clone()))
-        .merge(atlas::api::export::router(service.clone()))
-        .merge(atlas::api::admin::router(
+        .merge(amatl::api::datasets::router(service.clone()))
+        .merge(amatl::api::tiles::router(service.clone()))
+        .merge(amatl::api::features::router(service.clone()))
+        .merge(amatl::api::export::router(service.clone()))
+        .merge(amatl::api::admin::router(
             service,
             config.limits.admin_body_bytes,
         ));
     let router = router
         .layer(axum::middleware::from_fn_with_state(
             verifier,
-            atlas::auth::http::authenticate,
+            amatl::auth::http::authenticate,
         ))
         .merge(probes)
         .fallback(|| async { failure(Error::NotFound) })
@@ -187,7 +187,7 @@ async fn serve(config: Config) -> Result<(), &'static str> {
 async fn main() -> ExitCode {
     let result = match configuration() {
         Ok((false, config)) => serve(config).await,
-        Ok((true, config)) => atlas::migrations::migrate(&config)
+        Ok((true, config)) => amatl::migrations::migrate(&config)
             .await
             .map_err(|_| "migration failed"),
         Err(message) => Err(message),
