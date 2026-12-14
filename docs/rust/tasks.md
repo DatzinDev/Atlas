@@ -36,7 +36,7 @@ Esta tabla es un índice de contratos, no una segunda lista de checks que pueda 
 | 3 | [#231 Comparación publicada](https://github.com/DatzinDev/Atlas/issues/231) | PERF01–PERF06,R15,R17 | #230,#209 |
 | 3 | [#232 OIDC externo](https://github.com/DatzinDev/Atlas/issues/232) | R12–R14 | #216,#217,#229 |
 | 3 | [#233 Consumidor y retorno](https://github.com/DatzinDev/Atlas/issues/233) | R17; needs-spec | #231,#232 |
-| 4 | [#234 ADR formatos](https://github.com/DatzinDev/Atlas/issues/234) | R11,R13–R15; needs-spec | #229 |
+| 4 | [#234 ADR formatos](https://github.com/DatzinDev/Atlas/issues/234) · [ADR 0011](../adr/0011-geoparquet-flatgeobuf.md) | R11,R13–R15; needs-spec | #229 |
 | 4 | [#235 GeoParquet](https://github.com/DatzinDev/Atlas/issues/235) | R11,R13–R15; needs-spec | #234,#227 |
 | 4 | [#236 FlatGeobuf](https://github.com/DatzinDev/Atlas/issues/236) | R11,R13–R15; needs-spec | #234,#235 |
 | 5 | [#237 ADR snapshots](https://github.com/DatzinDev/Atlas/issues/237) | R10,R13–R15; needs-spec | #231 |

@@ -14,6 +14,7 @@ La versión Python conserva sus contratos y su publicación actuales durante la 
 | [Plan](plan.md) y [tareas](tasks.md) | Etapas, dependencias y enlaces a GitHub |
 | [Verificación documental](verification.md) | Comprobaciones realizadas y pruebas pendientes |
 | [ADR 0008](../adr/0008-rust-rest-platform.md) | Decisión de producto y tecnología |
+| [ADR 0011](../adr/0011-geoparquet-flatgeobuf.md) | Propuesto: exportación GeoParquet y FlatGeobuf (no disponible) |
 
 SDD significa desarrollo guiado por especificaciones: requisito → issue → prueba → PR → evidencia.
 Un issue `ai-ready` tiene contrato y aceptación; `blocked` impide iniciarlo hasta integrar sus
