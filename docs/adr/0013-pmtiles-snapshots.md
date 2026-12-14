@@ -120,7 +120,7 @@ dan los mismos bytes (orden fijo, gzip con `mtime` 0); la prueba de determinismo
 
 `pmtiles` 0.28.1 deja `leaf_offset = 0` cuando el directorio raíz basta (archivos pequeños, sin
 hojas). La especificación solo define que `leaf_length = 0` significa "sin hojas", y los lectores
-(go-pmtiles, GDAL) lo abren, pero `pmtiles verify` lo rechaza. Se reporta a pmtiles-rs; #238 fija
+(go-pmtiles, GDAL) lo abren, pero `pmtiles verify` lo rechaza. Reportado en stadiamaps/pmtiles-rs#202; #238 fija
 la versión que lo corrija o, si no la hay, acepta en el oráculo solo ese mensaje cuando
 `leaf_length = 0`.
 Nombre recomendado para publicar sin colisiones: `<id>-<sha256[0..16]>.pmtiles` (no se impone).
