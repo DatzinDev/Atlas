@@ -56,6 +56,16 @@ Cada tile se genera con `postgis::mvt::tile` exactamente como `GET .../tiles/{z}
 capa con el id del dataset, `tile_extent`, `tile_buffer`, `tile_candidates` y `tile_bytes`. Para
 los mismos datos, el tile del archivo, descomprimido, es byte a byte el del servidor (oráculo).
 
+**Orden de las features.** Hoy `ST_AsMVT` agrega las filas en el orden en que llegan del plan, que
+cambia entre un plan con índice GiST y uno secuencial (en el prototipo, probablemente el plan
+genérico que PostgreSQL adopta tras cinco ejecuciones en la misma conexión). Mismas features,
+otros bytes: 2 de
+1500 tiles de polígonos y 6 de 1500 de puntos difirieron del servidor. Para que el oráculo y el
+`sha256` sean estables, `mvt.rs` agrega con `ST_AsMVT(... ORDER BY <clave>)` en **ambos** caminos,
+servidor y snapshot: la clave es `id_column`, que `candidates` lleva como columna interna aunque
+no sea entera. Costo medido: +1 a +3 % de tiempo por tile (15,3 s frente a 15,4–15,9 s en 11 973
+tiles de puntos); el archivo salió 2–4 % menor.
+
 - Un tile vacío (`''::bytea`) no se guarda: la especificación PMTiles no admite entradas vacías y
   el lector devuelve "sin tile", que el cliente pinta igual que el 200 vacío.
 - Un tile que en el servidor sería 413 hace fallar todo el comando con `query_too_large` e indica
@@ -91,8 +101,12 @@ Si `ST_Extent` vence `query_seconds` en una fuente grande, es `query_timeout`: e
 ### Archivo
 
 Escritor `pmtiles::PmTilesWriter` (`TileType::Mvt`): tiles gzip y directorios gzip (valores por
-defecto), deduplicación por contenido, `min_zoom`/`max_zoom`, `bounds` en EPSG:4326 y `center`
-en el centro de la extensión a `minzoom`. Metadata JSON, sin fechas ni datos de la instancia:
+defecto), deduplicación por contenido, `bounds` en EPSG:4326 y `center` en el centro de la
+extensión. `min_zoom`/`max_zoom` de la cabecera son los del primer y último tile **guardado**, no
+los pedidos: a zoom bajo un polígono pequeño no llega a un píxel y el tile sale vacío, y
+`pmtiles verify` exige que la cabecera coincida con los tiles (medido: celdas de 1,4 km dan z0 y
+z1 vacíos). El resumen conserva los zooms pedidos. Metadata JSON, sin fechas ni datos de la
+instancia:
 
 ```json
 {"name": "<title>", "vector_layers": [{"id": "<id>", "fields": {"<attr>": "String"},
@@ -103,6 +117,12 @@ en el centro de la extensión a `minzoom`. Metadata JSON, sin fechas ni datos de
 usuario (R03). Construcción determinista: mismos datos, `revision`, argumentos y versión de Atlas
 dan los mismos bytes (orden fijo, gzip con `mtime` 0); la prueba de determinismo lo comprueba.
 `sha256` se calcula al terminar, releyendo el temporal en bloques de 64 KiB antes de renombrarlo.
+
+`pmtiles` 0.28.1 deja `leaf_offset = 0` cuando el directorio raíz basta (archivos pequeños, sin
+hojas). La especificación solo define que `leaf_length = 0` significa "sin hojas", y los lectores
+(go-pmtiles, GDAL) lo abren, pero `pmtiles verify` lo rechaza. Se reporta a pmtiles-rs; #238 fija
+la versión que lo corrija o, si no la hay, acepta en el oráculo solo ese mensaje cuando
+`leaf_length = 0`.
 Nombre recomendado para publicar sin colisiones: `<id>-<sha256[0..16]>.pmtiles` (no se impone).
 
 ### Escritura atómica y límites
@@ -127,7 +147,8 @@ Límites nuevos en `[limits]`, mayores que 0:
 Memoria: por tile guardado, una `DirEntry` (24 B) y una entrada del mapa de deduplicación (128
 bits de hash y 16 B de ubicación); con el crecimiento de `Vec` y `HashMap`, ≤ 128 B ×
 `snapshot_tiles` (122 MiB por defecto), más la lista de un zoom (8 B por tile) y 2 × `tile_bytes`
-(tile y su gzip). El comando usa una conexión y tiles secuenciales; no pasa por la admisión del
+(tile y su gzip). Medido: 25 MiB de RSS máximo del proceso entero con 178 371 tiles. El comando
+usa una conexión y tiles secuenciales; no pasa por la admisión del
 servidor (otro proceso), así que su carga sobre PostGIS es responsabilidad del operador.
 
 ### Salida
@@ -183,7 +204,8 @@ PostGIS real desechable, nunca mocks; `rust/tests/pmtiles.rs` lanza el binario
 1. **Oráculo de tiles**: cada tile del archivo, leído con `pmtiles::PmTilesReader` y
    descomprimido, es igual al del servidor para el mismo z/x/y; los tiles vacíos del servidor no
    están en el archivo; `n_addressed_tiles` y `n_tile_contents` coinciden con el resumen.
-2. **Determinismo**: dos ejecuciones dan el mismo `sha256`; cambiar una fila lo cambia.
+2. **Determinismo**: dos ejecuciones dan el mismo `sha256`, también tras más de cinco tiles en la
+   misma conexión (plan genérico); cambiar una fila lo cambia.
 3. **Foto única**: una fila insertada por otra conexión después del primer tile no aparece.
 4. **Acceso**: privado, deshabilitado, sin `public_download` e inexistente → código 3, sin
    `--out` ni temporal.
@@ -198,6 +220,28 @@ PostGIS real desechable, nunca mocks; `rust/tests/pmtiles.rs` lanza el binario
 Lectores independientes en la evidencia del PR (no en CI): `pmtiles verify` y `pmtiles show`
 (go-pmtiles), `ogrinfo` con el driver PMTiles de GDAL, y `pmtiles show` contra el archivo servido
 por un servidor estático con soporte de Range, para probar el acceso por HTTP Range.
+
+### Evidencia del prototipo
+
+Prototipo desechable (no se integra) sobre `develop` con `pmtiles` 0.28.1 y PostGIS 3.4.3 en
+`postgis-rust`; datos sintéticos: 200 000 puntos en EPSG:4326 y 19 600 polígonos de 1,4 km en
+EPSG:32613. Lectores: go-pmtiles 1.31.2, GDAL 3.14.0dev y nginx 1.30.8 para Range.
+
+| Prueba | Resultado |
+|---|---|
+| Oráculo, polígonos z0–14, todos los tiles | 11 590: 11 459 iguales al servidor, 131 vacíos en ambos, 0 distintos |
+| Oráculo, puntos z8–14, muestra | 3000: 2999 iguales, 1 vacío en ambos, 0 distintos |
+| Sin `ORDER BY` | 2/1500 (polígonos) y 6/1500 (puntos) distintos; mismas features en otro orden (GDAL) |
+| Determinismo | mismo `sha256` en dos ejecuciones de polígonos y en dos de puntos |
+| Foto única | fila insertada 3 s después de empezar: ausente del archivo, presente en el servidor |
+| Acceso | privado, sin `public_download`, deshabilitado e inexistente → 3, sin archivo |
+| Límites | tile 0/0/0 de 200 000 puntos, `snapshot_tiles` y `snapshot_bytes` → 4; `--out` previo intacto |
+| Bordes | selección vacía → 0 tiles, archivo legible; bbox y zooms inválidos → 2 |
+| GDAL | `ogrinfo` abre la capa en EPSG:3857 con 52 731 features a z14 |
+| HTTP Range | 315 tiles por Range (nginx, 206) idénticos a la lectura local |
+| Escala | 178 371 tiles z0–16 en 46 s, 21 MB, 25 MiB de RSS |
+
+Falta en el prototipo la señal (`SIGTERM`): queda para #238.
 
 ## Alternativas
 
@@ -219,4 +263,6 @@ por un servidor estático con soporte de Range, para probar el acceso por HTTP R
   es del consumidor, con `revision` y el 404 del detalle como señales.
 - La transacción larga retiene el horizonte de `VACUUM` de la base hasta `snapshot_seconds`;
   conviene correr el comando fuera de picos y con `--maxzoom` acotado.
+- `mvt.rs` ordena las features por la clave en el servidor también: mismo contenido, bytes
+  estables, +1 a +3 % de tiempo por tile.
 - Un tile 413 a zoom bajo obliga a subir `--minzoom`: es la misma frontera que ve un cliente HTTP.
