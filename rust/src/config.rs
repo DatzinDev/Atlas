@@ -217,7 +217,7 @@ impl Cors {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Export {
-    /// Absolute; `None` means `<std::env::temp_dir()>/atlas-export`.
+    /// Absolute; `None` means `<std::env::temp_dir()>/atlas-export`, which must be absolute too.
     pub temp_dir: Option<PathBuf>,
 }
 
@@ -229,7 +229,7 @@ impl Export {
     }
 
     pub fn validate(&self) -> Result<(), Error> {
-        if self.temp_dir.as_ref().is_some_and(|p| !p.is_absolute()) {
+        if !self.temp_dir().is_absolute() {
             return Err(Error::InvalidRequest);
         }
         Ok(())
@@ -247,7 +247,13 @@ impl Export {
             let mut builder = std::fs::DirBuilder::new();
             #[cfg(unix)]
             std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-            builder.create(&dir).map_err(invalid)?;
+            // A concurrent start may win the race; the checks below decide either way.
+            match builder.create(&dir) {
+                Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
+                    return Err(Error::InvalidRequest);
+                }
+                _ => {}
+            }
         }
         let meta = std::fs::symlink_metadata(&dir).map_err(invalid)?;
         if !meta.is_dir() {

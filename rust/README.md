@@ -124,8 +124,11 @@ falla si la primera descarga no da una clave válida. `/ready` no depende del pr
 
 `serve` prepara `[export] temp_dir` antes de abrir la base: si falta lo crea con modo 0700 (sin
 crear padres); si existe, debe ser un directorio real, no un enlace, del usuario del proceso y sin
-permisos de grupo ni otros. Es el directorio de todos los temporales del proceso; Atlas no borra
-nada en él. `migrate` no lo usa.
+permisos de grupo ni otros. Ahí van los temporales que crea `tempfile` (exportaciones); Atlas no
+borra nada en él. `migrate` no lo usa. En producción conviene un `temp_dir` propio del servicio y
+fuera de `/tmp`: en un `/tmp` compartido otro usuario puede ocupar `atlas-export` antes del primer
+arranque, y `systemd-tmpfiles` borra el directorio vacío por antigüedad (10 días por defecto), con lo
+que las exportaciones fallan hasta reiniciar.
 
 ## Publicar una capa
 

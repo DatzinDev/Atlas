@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
@@ -87,10 +89,40 @@ fn temp_dir_owned_by_another_user_stops_startup() {
     let dir = scratch.0.join("foreign");
     fs::create_dir(&dir).unwrap();
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-    // Changing the owner needs root; the dev container runs tests as root.
+    // Changing the owner needs root: the `rust` service runs as ATLAS_UID, so run this file
+    // once with `docker compose run --user 0` to exercise it.
     if std::os::unix::fs::chown(&dir, Some(65534), None).is_err() {
         eprintln!("skipped: chown needs root");
         return;
     }
     assert!(serve(&scratch.0, &dir).contains(INVALID));
+}
+
+#[test]
+fn concurrent_starts_share_a_new_temp_dir() {
+    let scratch = Scratch::new("race");
+    let dir = scratch.0.join("export");
+    let runs: Vec<_> = (0..4)
+        .map(|_| {
+            let (root, dir) = (scratch.0.clone(), dir.clone());
+            std::thread::spawn(move || serve(&root, &dir))
+        })
+        .collect();
+    for run in runs {
+        let log = run.join().unwrap();
+        assert!(!log.contains(INVALID), "{log}");
+    }
+}
+
+#[test]
+fn relative_default_temp_dir_is_invalid_configuration() {
+    let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .arg("serve")
+        .env("TMPDIR", "relative")
+        .env("ATLAS_DATABASE_URL", "postgresql://atlas@127.0.0.1:1/none")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(log.contains("invalid configuration"), "{log}");
 }
