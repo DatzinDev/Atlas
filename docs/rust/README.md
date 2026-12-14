@@ -15,6 +15,7 @@ La versión Python conserva sus contratos y su publicación actuales durante la 
 | [Verificación documental](verification.md) | Comprobaciones realizadas y pruebas pendientes |
 | [ADR 0008](../adr/0008-rust-rest-platform.md) | Decisión de producto y tecnología |
 | [ADR 0011](../adr/0011-geoparquet-flatgeobuf.md) | Propuesto: exportación GeoParquet y FlatGeobuf (no disponible) |
+| [ADR 0013](../adr/0013-pmtiles-snapshots.md) | Propuesto: snapshots PMTiles por dataset (no disponible) |
 
 SDD significa desarrollo guiado por especificaciones: requisito → issue → prueba → PR → evidencia.
 Un issue `ai-ready` tiene contrato y aceptación; `blocked` impide iniciarlo hasta integrar sus

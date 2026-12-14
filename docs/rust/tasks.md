@@ -39,7 +39,7 @@ Esta tabla es un índice de contratos, no una segunda lista de checks que pueda 
 | 4 | [#234 ADR formatos](https://github.com/DatzinDev/Atlas/issues/234) · [ADR 0011](../adr/0011-geoparquet-flatgeobuf.md) | R11,R13–R15; needs-spec | #229 |
 | 4 | [#235 GeoParquet](https://github.com/DatzinDev/Atlas/issues/235) | R11,R13–R15; needs-spec | #234,#227 |
 | 4 | [#236 FlatGeobuf](https://github.com/DatzinDev/Atlas/issues/236) | R11,R13–R15; needs-spec | #234,#235 |
-| 5 | [#237 ADR snapshots](https://github.com/DatzinDev/Atlas/issues/237) | R10,R13–R15; needs-spec | #231 |
+| 5 | [#237 ADR snapshots](https://github.com/DatzinDev/Atlas/issues/237) · [ADR 0013](../adr/0013-pmtiles-snapshots.md) | R10,R13–R15; needs-spec | #231 |
 | 5 | [#238 CLI PMTiles](https://github.com/DatzinDev/Atlas/issues/238) | R10,R13–R15; needs-spec | #237,#226 |
 
 Cada issue define archivos previstos, aceptación y verificación. Antes de superar su tamaño,

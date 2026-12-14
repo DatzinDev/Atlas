@@ -42,6 +42,8 @@ sin truncar ni cambiar numberReturned/hasMore.
 Todas las respuestas de datos dinámicas tienen Cache-Control: no-store; no hay caché MVT inicial.
 Los tiles de datasets públicos también van con no-store y sin compresión: es intencional en el MVP.
 Si se quiere gzip o caché, se configuran en el proxy y solo para datasets públicos.
+Un archivo PMTiles estático por dataset público se generará con un comando de operador, sin ruta
+HTTP: [ADR 0013](../adr/0013-pmtiles-snapshots.md) (propuesto, no disponible).
 GeoJSON EPSG:4326; tiles XYZ/MVT EPSG:3857. TileJSON 3.0 incluye URL, source-layer,
 minzoom/maxzoom y attribution disponible. TileJSON no incluye bounds porque `extent` es una
 estimación de publicación que puede dejar features fuera y los clientes no piden tiles fuera de
